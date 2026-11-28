@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Tag de la versión (ej. v0.1.0)'
+        description: 'Tag de la versión (ej. v0.3.0)'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.3.0'
+      architectures:
+        description: 'Arquitecturas Android (arm64-v8a es más rápido)'
+        required: false
+        default: 'arm64-v8a'
   push:
     tags:
       - 'v*'
@@ -36,6 +40,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - name: Install dependencies
         run: npm ci
 
@@ -60,14 +69,16 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
+          ARCHS="${{ github.event.inputs.architectures || 'arm64-v8a' }}"
           if [ -f app/release.keystore ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
             ./gradlew assembleRelease \
+              -PreactNativeArchitectures="$ARCHS" \
               -Pandroid.injected.signing.store.file="$PWD/app/release.keystore" \
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
           else
-            ./gradlew assembleRelease
+            ./gradlew assembleRelease -PreactNativeArchitectures="$ARCHS"
           fi
 
       - name: Prepare APK artifact
