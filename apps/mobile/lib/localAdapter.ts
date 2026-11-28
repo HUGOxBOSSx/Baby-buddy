@@ -4,11 +4,13 @@ import {
   DEFAULT_THEME_SCHEDULE,
   ETHICAL_GUARDRAILS,
   LOCAL_STORAGE_KEYS,
+  LOCAL_STORAGE_PREFIX,
   LocalAccountLifecycleAdapter,
   OfflineDeploymentInfoStub,
   OfflineGeminiAssistantStub,
   OfflineSupabasePortStub,
   assertEthicalComplianceConfig,
+  computeTimerElapsedSec,
   createChildProfileSummary,
   isStageId,
   isValidHour,
@@ -322,4 +324,86 @@ export async function savePersistedSyncQueue(
 
 export function verifyEthicalCompliance(): void {
   assertEthicalComplianceConfig(ETHICAL_GUARDRAILS);
+}
+
+const ACTIVE_SLEEP_KEY = `${LOCAL_STORAGE_PREFIX}active_sleep_start_ms`;
+
+export async function loadPersistedActiveSleepStartMs(): Promise<number | null> {
+  const raw = await mobileStorage.getItem(ACTIVE_SLEEP_KEY);
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export async function savePersistedActiveSleepStartMs(
+  startMs: number | null,
+): Promise<void> {
+  if (startMs === null) {
+    await mobileStorage.removeItem(ACTIVE_SLEEP_KEY);
+    return;
+  }
+  await mobileStorage.setItem(ACTIVE_SLEEP_KEY, String(startMs));
+}
+
+export async function pauseOrResumePersistedFeedTimer(): Promise<ActiveFeedTimer | null> {
+  const timer = await loadPersistedActiveFeedTimer();
+  if (!timer) return null;
+  const now = Date.now();
+  const next: ActiveFeedTimer = timer.paused
+    ? {
+        ...timer,
+        startedAtMs: now,
+        paused: false,
+      }
+    : {
+        ...timer,
+        accumulatedSec: computeTimerElapsedSec(timer, now),
+        paused: true,
+      };
+  await savePersistedActiveFeedTimer(next);
+  return next;
+}
+
+export async function savePersistedFeedTimerEntry(): Promise<void> {
+  const timer = await loadPersistedActiveFeedTimer();
+  if (!timer) return;
+  const now = Date.now();
+  const durationSec = Math.max(60, computeTimerElapsedSec(timer, now));
+  const current = await loadPersistedDailyLogs();
+  const entry: DailyLogEntry = {
+    id: `feed-${now}`,
+    kind: 'feed',
+    timestampIso: new Date(now).toISOString(),
+    feedType: timer.side,
+    durationSec,
+  };
+  await savePersistedDailyLogs([entry, ...current]);
+  await savePersistedActiveFeedTimer(null);
+}
+
+export async function cancelPersistedFeedTimer(): Promise<void> {
+  await savePersistedActiveFeedTimer(null);
+}
+
+export async function savePersistedSleepTimerEntry(): Promise<void> {
+  const startMs = await loadPersistedActiveSleepStartMs();
+  if (startMs === null) return;
+  const now = Date.now();
+  const durationSec = Math.max(
+    60,
+    Math.floor((now - startMs) / 1000),
+  );
+  const current = await loadPersistedDailyLogs();
+  const entry: DailyLogEntry = {
+    id: `sleep-${now}`,
+    kind: 'sleep',
+    timestampIso: new Date(now).toISOString(),
+    durationSec,
+  };
+  await savePersistedDailyLogs([entry, ...current]);
+  await savePersistedActiveSleepStartMs(null);
+}
+
+export async function cancelPersistedSleepTimer(): Promise<void> {
+  await savePersistedActiveSleepStartMs(null);
 }

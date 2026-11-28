@@ -7,11 +7,9 @@ import {
   STAGE_SPECS,
   assertEthicalComplianceConfig,
   computeLocalRemindersMx,
-  computeTimerElapsedSec,
   createChildProfileSummary,
   enqueueSyncMutation,
   exportFamilyBackupJson,
-  formatTimerClock,
   getThemePalette,
   mergeChildProfiles,
   mergeDailyLogEntries,
@@ -50,6 +48,10 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
+import {
+  subscribeNotifeeForegroundActions,
+  syncLiveTimerNotification,
+} from '../lib/liveTimerNotifications';
 import { requestMobileLocationPermission } from '../lib/location';
 import {
   dismissLocalNotification,
@@ -59,6 +61,7 @@ import {
 import {
   accountLifecycleAdapter,
   loadPersistedActiveFeedTimer,
+  loadPersistedActiveSleepStartMs,
   loadPersistedChildProfile,
   loadPersistedChildProfiles,
   loadPersistedDailyLogs,
@@ -68,6 +71,7 @@ import {
   loadPersistedThemeMode,
   loadPersistedThemeSchedule,
   savePersistedActiveFeedTimer,
+  savePersistedActiveSleepStartMs,
   savePersistedChildProfile,
   savePersistedChildProfiles,
   savePersistedDailyLogs,
@@ -228,51 +232,54 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   const disableNotifications = useCallback(() => {
     setNotificationsEnabled(false);
     void dismissLocalNotification('bbmx-active-timer');
+    void syncLiveTimerNotification({
+      activeFeedTimer: null,
+      activeSleepStartMs: null,
+    });
   }, []);
 
-  // Dismiss active timer notification when no timer is active
-  useEffect(() => {
-    if (!activeFeedTimer && activeSleepStartMs === null) {
-      void dismissLocalNotification('bbmx-active-timer');
-    }
-  }, [activeFeedTimer, activeSleepStartMs]);
+  const syncTimersAndLogsFromStorage = useCallback(async () => {
+    const [savedLogs, savedFeed, savedSleep] = await Promise.all([
+      loadPersistedDailyLogs(),
+      loadPersistedActiveFeedTimer(),
+      loadPersistedActiveSleepStartMs(),
+    ]);
+    setDailyLogs(savedLogs);
+    setActiveFeedTimer(savedFeed);
+    setActiveSleepStartMs(savedSleep);
+  }, []);
 
-  // Send active timer notification when app goes to background
+  // Keep native live chronometer + action buttons synced with active feed/sleep timers
   useEffect(() => {
-    if (!notificationsEnabled) return;
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState !== 'background' && nextState !== 'inactive') {
-        return;
-      }
-      if (!activeFeedTimer && activeSleepStartMs === null) {
-        return;
-      }
-      const now = Date.now();
-      const babyName = childProfile?.nicknameMx ?? 'tu bebé';
-      if (activeFeedTimer) {
-        const sec = computeTimerElapsedSec(activeFeedTimer, now);
-        const side =
-          activeFeedTimer.side === 'breast_left'
-            ? 'Pecho izquierdo'
-            : 'Pecho derecho';
-        void sendLocalNotification({
-          id: 'bbmx-active-timer',
-          title: `⏱ Toma en curso · ${babyName}`,
-          body: `${side} · ${formatTimerClock(sec)} transcurridos al salir`,
-          channelId: 'baby-buddy-timers',
-        });
-      } else if (activeSleepStartMs !== null) {
-        const sec = Math.max(0, Math.floor((now - activeSleepStartMs) / 1000));
-        void sendLocalNotification({
-          id: 'bbmx-active-timer',
-          title: `😴 Siesta en curso · ${babyName}`,
-          body: `${formatTimerClock(sec)} transcurridos al salir`,
-          channelId: 'baby-buddy-timers',
-        });
+    if (!hydrated || !notificationsEnabled) return;
+    void syncLiveTimerNotification({
+      activeFeedTimer,
+      activeSleepStartMs,
+      babyName: childProfile?.nicknameMx ?? null,
+    });
+  }, [
+    hydrated,
+    notificationsEnabled,
+    activeFeedTimer,
+    activeSleepStartMs,
+    childProfile?.nicknameMx,
+  ]);
+
+  // Sync React state when user taps notification action buttons or returns to foreground
+  useEffect(() => {
+    const unsubActions = subscribeNotifeeForegroundActions(() => {
+      void syncTimersAndLogsFromStorage();
+    });
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncTimersAndLogsFromStorage();
       }
     });
-    return () => sub.remove();
-  }, [activeFeedTimer, activeSleepStartMs, childProfile, notificationsEnabled]);
+    return () => {
+      unsubActions();
+      appStateSub.remove();
+    };
+  }, [syncTimersAndLogsFromStorage]);
 
   // Send deduplicated notifications for daily alerts and due reminders
   useEffect(() => {
@@ -374,6 +381,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       loadPersistedChildProfiles(),
       loadPersistedDailyLogs(),
       loadPersistedActiveFeedTimer(),
+      loadPersistedActiveSleepStartMs(),
       loadPersistedHealthState(),
       loadPersistedSyncQueue(),
     ])
@@ -388,6 +396,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           multi,
           savedLogs,
           savedTimer,
+          savedSleepStartMs,
           savedHealth,
           savedQueue,
         ]) => {
@@ -417,6 +426,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           setChildProfile(activeProfile);
           setDailyLogs(savedLogs);
           setActiveFeedTimer(savedTimer);
+          setActiveSleepStartMs(savedSleepStartMs);
           setHealthState(savedHealth);
           setSyncQueue(savedQueue);
           setHydrated(true);
@@ -678,7 +688,9 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const startSleepTimer = useCallback((offsetMin = 0) => {
-    setActiveSleepStartMs(Date.now() - Math.max(0, offsetMin) * 60_000);
+    const startMs = Date.now() - Math.max(0, offsetMin) * 60_000;
+    setActiveSleepStartMs(startMs);
+    void savePersistedActiveSleepStartMs(startMs);
   }, []);
 
   const saveActiveSleepTimer = useCallback(
@@ -690,6 +702,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
         Math.round((now - activeSleepStartMs) / 1000),
       );
       setActiveSleepStartMs(null);
+      void savePersistedActiveSleepStartMs(null);
       addDailyLogEntry({
         id: `sleep-${now}`,
         kind: 'sleep',
@@ -703,6 +716,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
 
   const cancelSleepTimer = useCallback(() => {
     setActiveSleepStartMs(null);
+    void savePersistedActiveSleepStartMs(null);
   }, []);
 
   const addTemperatureLog = useCallback((entry: TemperatureLogEntry) => {

@@ -5,6 +5,9 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OnboardingGate } from '../components/OnboardingGate';
 import { ThemeProvider, useThemeContext } from '../components/ThemeProvider';
+import { registerNotifeeBackgroundHandler } from '../lib/liveTimerNotifications';
+
+registerNotifeeBackgroundHandler();
 
 function RootNavigatorContent() {
   const { mode, palette, onboardingAccepted, statusAnnouncement } =
