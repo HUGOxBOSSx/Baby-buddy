@@ -33,6 +33,7 @@ import {
   type FamilySyncSession,
   type HealthLogState,
   type KeyValueStoragePort,
+  type SelectedLayersInput,
   type StageId,
   type SyncQueueItem,
   type SyncedLiveTimers,
@@ -492,6 +493,38 @@ export async function savePersistedLiveTimersMeta(
   meta: LiveTimersMeta,
 ): Promise<void> {
   await mobileStorage.setItem(LIVE_TIMERS_META_KEY, JSON.stringify(meta));
+}
+
+const CLOTHING_LAYERS_KEY = `${LOCAL_STORAGE_PREFIX}clothing_layers`;
+
+export async function loadPersistedClothingLayers(): Promise<SelectedLayersInput | null> {
+  const raw = await mobileStorage.getItem(CLOTHING_LAYERS_KEY);
+  if (!raw || raw.trim().length === 0) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (
+      Array.isArray(obj.base) &&
+      Array.isArray(obj.mid) &&
+      Array.isArray(obj.outer)
+    ) {
+      return parsed as SelectedLayersInput;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePersistedClothingLayers(
+  layers: SelectedLayersInput | null,
+): Promise<void> {
+  if (!layers) {
+    await mobileStorage.removeItem(CLOTHING_LAYERS_KEY);
+    return;
+  }
+  await mobileStorage.setItem(CLOTHING_LAYERS_KEY, JSON.stringify(layers));
 }
 
 export async function pushPersistedHouseholdStateFromBackground(opts?: {

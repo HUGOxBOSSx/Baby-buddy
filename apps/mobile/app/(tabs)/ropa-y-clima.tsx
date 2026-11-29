@@ -26,7 +26,7 @@ import {
   type SelectedLayersInput,
 } from '@baby-buddy/core';
 import { CLOTHING_ENGINE_METADATA } from '@baby-buddy/content';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SelectedLayersPreview } from '../../components/ClothingGarmentVisual';
 import { GarmentTogGuideModal } from '../../components/GarmentTogGuideModal';
@@ -34,7 +34,18 @@ import { GuideDisclaimerHeader } from '../../components/GuideDisclaimerHeader';
 import { MascotAvatar } from '../../components/MascotAvatar';
 import { StageSelector } from '../../components/StageSelector';
 import { getCurrentDeviceCoords } from '../../lib/location';
+import {
+  loadPersistedClothingLayers,
+  savePersistedClothingLayers,
+} from '../../lib/localAdapter';
 import { useThemeContext } from '../../components/ThemeProvider';
+
+const EMPTY_LAYERS: SelectedLayersInput = {
+  base: ['ninguna'],
+  mid: ['ninguna'],
+  outer: ['ninguna'],
+  accessories: [],
+};
 
 const HEALTH_OPTIONS: readonly {
   readonly id: BabyHealthStatus;
@@ -125,16 +136,36 @@ export default function RopaYClimaScreen() {
   const [customLayers, setCustomLayers] = useState<SelectedLayersInput | null>(
     null,
   );
+  const [clothingFeedback, setClothingFeedback] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const activeLayers =
-    customLayers ??
-    getDefaultOptimalLayers({
-      tempC,
-      outdoorTempC,
-      environment,
-      stageId: effectiveStage,
-      context,
+  const flashClothingFeedback = useCallback((msg: string) => {
+    setClothingFeedback(msg);
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = setTimeout(() => {
+      setClothingFeedback(null);
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void loadPersistedClothingLayers().then((saved) => {
+      if (active && saved) {
+        setCustomLayers(saved);
+      }
     });
+    return () => {
+      active = false;
+      if (feedbackTimerRef.current !== null) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const hasConfiguredClothing = customLayers !== null;
+  const activeLayers = customLayers ?? EMPTY_LAYERS;
 
   const rec = recommendClothing({
     tempC,
@@ -144,6 +175,32 @@ export default function RopaYClimaScreen() {
     context,
     selectedLayers: activeLayers,
   });
+
+  const handleApplyRecommendedClothing = () => {
+    const recommended = getDefaultOptimalLayers({
+      tempC,
+      outdoorTempC,
+      environment,
+      stageId: effectiveStage,
+      context,
+    });
+    setCustomLayers(recommended);
+    void savePersistedClothingLayers(recommended);
+    flashClothingFeedback('✓ Ropa recomendada seleccionada');
+  };
+
+  const handleSaveClothingConfig = () => {
+    setCustomLayers(activeLayers);
+    void savePersistedClothingLayers(activeLayers);
+    setDrawerOpen(false);
+    flashClothingFeedback('✓ Configuración de ropa guardada');
+  };
+
+  const handleClearClothingConfig = () => {
+    setCustomLayers(null);
+    void savePersistedClothingLayers(null);
+    flashClothingFeedback('Configuración de ropa limpiada');
+  };
 
   const toggleFlag = (key: keyof ClothingContextFlags) => {
     setContext((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -459,7 +516,11 @@ export default function RopaYClimaScreen() {
               Abrigo actual
             </Text>
             <Text className="text-lg font-bold" style={{ color: palette.textPrimary }}>
-              {rec.currentTog === null ? 'Inseguro' : `${rec.currentTog} TOG`}
+              {!hasConfiguredClothing
+                ? 'Sin configurar'
+                : rec.currentTog === null
+                  ? 'Inseguro'
+                  : `${rec.currentTog} TOG`}
             </Text>
             <Text className="text-[10px] font-bold" style={{ color: palette.brandText }}>
               Meta: {rec.recommendedTogRange.min}–{rec.recommendedTogRange.max}
@@ -467,9 +528,33 @@ export default function RopaYClimaScreen() {
           </View>
         </View>
 
-        <Text className="text-xs font-bold uppercase" style={{ color: palette.textSecondary }}>
-          Confort térmico
-        </Text>
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="text-xs font-bold uppercase" style={{ color: palette.textSecondary }}>
+            Confort térmico
+          </Text>
+          <Pressable
+            onPress={() => {
+              if (!hasConfiguredClothing) {
+                setDrawerOpen(true);
+              }
+            }}
+            disabled={hasConfiguredClothing}
+          >
+            <Text
+              numberOfLines={1}
+              className="text-[11px] font-bold"
+              style={{
+                color: hasConfiguredClothing
+                  ? palette.brandText
+                  : palette.accentWarmText,
+              }}
+            >
+              {hasConfiguredClothing
+                ? 'Usando ropa configurada'
+                : 'Verifica tu configuración de ropa'}
+            </Text>
+          </Pressable>
+        </View>
 
         <View className="flex-row gap-1.5">
           {[
@@ -481,8 +566,9 @@ export default function RopaYClimaScreen() {
             },
           ].map((seg) => {
             const active =
-              rec.comfortZone === seg.id ||
-              (seg.id === 'overheat' && rec.comfortZone === 'unsafe_sleep');
+              hasConfiguredClothing &&
+              (rec.comfortZone === seg.id ||
+                (seg.id === 'overheat' && rec.comfortZone === 'unsafe_sleep'));
             return (
               <View
                 key={seg.id}
@@ -498,7 +584,7 @@ export default function RopaYClimaScreen() {
                       ? palette.alertRed
                       : palette.brandPrimary
                     : palette.borderInteractive,
-                  opacity: active ? 1 : 0.55,
+                  opacity: active ? 1 : 0.45,
                 }}
               >
                 <Text
@@ -521,31 +607,41 @@ export default function RopaYClimaScreen() {
         <View
           className="rounded-xl border px-3 py-2 gap-0.5"
           style={{
-            backgroundColor: rec.looseBlanketAlert
-              ? palette.alertRedSurface
-              : palette.bgElevated,
-            borderColor: rec.looseBlanketAlert
-              ? palette.alertRed
-              : palette.borderInteractive,
+            backgroundColor:
+              hasConfiguredClothing && rec.looseBlanketAlert
+                ? palette.alertRedSurface
+                : palette.bgElevated,
+            borderColor:
+              hasConfiguredClothing && rec.looseBlanketAlert
+                ? palette.alertRed
+                : palette.borderInteractive,
           }}
         >
-          <Text
-            className="text-xs font-bold"
-            style={{
-              color: rec.looseBlanketAlert
-                ? palette.alertRedText
-                : palette.textPrimary,
-            }}
-          >
-            {rec.looseBlanketAlert
-              ? 'Alerta de sueño inseguro (<12 meses)'
-              : rec.headlineMx}
-          </Text>
-          {rec.comfortZone !== 'optimal' || rec.looseBlanketAlert ? (
-            <Text className="text-[11px] leading-4" style={{ color: palette.textSecondary }}>
-              {rec.togDeltaMx}
+          {!hasConfiguredClothing ? (
+            <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
+              Configura la ropa de tu bebé abajo o toca “Usar ropa recomendada” para evaluar su confort térmico.
             </Text>
-          ) : null}
+          ) : (
+            <>
+              <Text
+                className="text-xs font-bold"
+                style={{
+                  color: rec.looseBlanketAlert
+                    ? palette.alertRedText
+                    : palette.textPrimary,
+                }}
+              >
+                {rec.looseBlanketAlert
+                  ? 'Alerta de sueño inseguro (<12 meses)'
+                  : rec.headlineMx}
+              </Text>
+              {rec.comfortZone !== 'optimal' || rec.looseBlanketAlert ? (
+                <Text className="text-[11px] leading-4" style={{ color: palette.textSecondary }}>
+                  {rec.togDeltaMx}
+                </Text>
+              ) : null}
+            </>
+          )}
         </View>
 
         {rec.doNotDoMx.length > 0 ? (
@@ -627,12 +723,25 @@ export default function RopaYClimaScreen() {
       >
         <View className="flex-row items-center justify-between flex-wrap gap-2">
           <Text className="text-sm font-bold" style={{ color: palette.textPrimary }}>
-            Ropa configurada {customLayers === null ? '(óptimo)' : '(personalizada)'}
+            {hasConfiguredClothing ? 'Ropa configurada' : 'Ropa sin configurar'}
           </Text>
-          <View className="flex-row gap-2">
-            {customLayers !== null ? (
+          <View className="flex-row flex-wrap gap-2">
+            <Pressable
+              onPress={handleApplyRecommendedClothing}
+              className="rounded-xl border px-3 py-2 justify-center"
+              style={{
+                minHeight: MIN_TOUCH_TARGET_PX,
+                backgroundColor: palette.brandPrimary,
+                borderColor: palette.brandPrimary,
+              }}
+            >
+              <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
+                Usar recomendada
+              </Text>
+            </Pressable>
+            {hasConfiguredClothing ? (
               <Pressable
-                onPress={() => setCustomLayers(null)}
+                onPress={handleClearClothingConfig}
                 className="rounded-xl border px-3 py-2 justify-center"
                 style={{
                   minHeight: MIN_TOUCH_TARGET_PX,
@@ -640,8 +749,8 @@ export default function RopaYClimaScreen() {
                   borderColor: palette.borderInteractive,
                 }}
               >
-                <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-                  Óptimo
+                <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
+                  Limpiar
                 </Text>
               </Pressable>
             ) : null}
@@ -660,6 +769,20 @@ export default function RopaYClimaScreen() {
             </Pressable>
           </View>
         </View>
+
+        {clothingFeedback ? (
+          <View
+            className="rounded-xl border px-3 py-2"
+            style={{
+              backgroundColor: palette.brandSurface,
+              borderColor: palette.brandPrimary,
+            }}
+          >
+            <Text className="text-xs font-bold text-center" style={{ color: palette.brandText }}>
+              {clothingFeedback}
+            </Text>
+          </View>
+        ) : null}
 
         <SelectedLayersPreview
           base={activeLayers.base}
@@ -1226,6 +1349,34 @@ export default function RopaYClimaScreen() {
                   );
                 })}
               </View>
+            </View>
+
+            <View className="flex-row gap-2 pt-2 border-t" style={{ borderTopColor: palette.borderInteractive }}>
+              <Pressable
+                onPress={handleApplyRecommendedClothing}
+                className="flex-1 rounded-xl border px-3 py-2.5 items-center justify-center"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.brandSurface,
+                  borderColor: palette.brandPrimary,
+                }}
+              >
+                <Text className="text-xs font-bold text-center" style={{ color: palette.brandText }}>
+                  Usar ropa recomendada
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleSaveClothingConfig}
+                className="flex-1 rounded-xl px-4 py-2.5 items-center justify-center"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.brandPrimary,
+                }}
+              >
+                <Text className="text-xs font-bold text-center" style={{ color: palette.onBrandPrimary }}>
+                  Guardar
+                </Text>
+              </Pressable>
             </View>
           </View>
         ) : null}
