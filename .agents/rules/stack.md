@@ -131,8 +131,9 @@ El CI invoca typecheck, lint, test, build:web y export:mobile; los cinco scripts
 en el package.json raíz y no deben renombrarse.
 E2E: node e2e/run.mjs --tier=1|2|3|4|all (con E2E_CORE_ONLY=1 cubre solo packages).
 
-Servidores de desarrollo local (obligatorio tras terminar actualizaciones de código):
-- Al concluir cambios y validaciones, cerrar primero cualquier servidor de desarrollo anterior en ejecución (`manage_task` `list` -> `kill`) y volver a lanzar ambos servidores en segundo plano **fuera del sandbox** (`BypassSandbox: true`, `IsDaemon: true`) para que sean accesibles desde el navegador y Expo Go:
+Servidores de desarrollo local (solo bajo pedido explícito):
+- Ya NO es obligatorio iniciar ni reiniciar los servidores de desarrollo locales tras actualizar código, dado que las pruebas móviles se realizan directamente con el APK en Android.
+- Solo si el usuario lo pide explícitamente, lanzar en segundo plano **fuera del sandbox** (`BypassSandbox: true`, `IsDaemon: true`):
   - Web: `npm run dev --workspace=@baby-buddy/web` (`http://localhost:3000`)
   - Móvil: `$env:EXPO_NO_TELEMETRY="1"; npm run start --workspace=@baby-buddy/mobile`
 

@@ -57,7 +57,8 @@ export function loadSupabaseSyncConfig(
     ''
   )
     .trim()
-    .replace(/\/+$/, '');
+    .replace(/\/+$/, '')
+    .replace(/\/rest\/v1$/i, '');
   const rawKey = (
     envSource.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
     envSource.EXPO_PUBLIC_SUPABASE_ANON_KEY ??

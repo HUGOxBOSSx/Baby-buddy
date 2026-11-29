@@ -446,7 +446,7 @@ export default function ConfiguracionScreen() {
             {familySyncErrorMx}
           </Text>
         ) : null}
-        {familyMessage ? (
+        {familyMessage && familyMessage !== familySyncErrorMx ? (
           <Text className="text-xs font-semibold" style={{ color: palette.brandText }}>
             {familyMessage}
           </Text>
