@@ -176,4 +176,74 @@ describe('family sync domain & SupabaseCloudSyncAdapter', () => {
     expect(del.deleted).toBe(true);
     expect(calls).toHaveLength(3);
   });
+
+  it('merges liveTimers using latest updatedAtIso and calls registerPushToken / notifyHouseholdTimers', async () => {
+    const local: FamilyBackupPayloadV1 = {
+      schemaVersion: 1,
+      exportedAtIso: '2026-11-28T10:00:00.000Z',
+      childProfiles: [],
+      activeChildId: null,
+      dailyLogs: [],
+      healthState: EMPTY_HEALTH_LOG_STATE,
+      liveTimers: {
+        updatedAtIso: '2026-11-28T10:00:00.000Z',
+        updatedByDevice: 'dev-1',
+        updatedByNameMx: 'Mamá',
+        activeFeedTimer: {
+          side: 'breast_left',
+          startedAtMs: 1_700_000_000_000,
+          accumulatedSec: 0,
+          paused: false,
+        },
+        activeSleepStartMs: null,
+      },
+    };
+    const incomingCleared: FamilyBackupPayloadV1 = {
+      schemaVersion: 1,
+      exportedAtIso: '2026-11-28T10:05:00.000Z',
+      childProfiles: [],
+      activeChildId: null,
+      dailyLogs: [],
+      healthState: EMPTY_HEALTH_LOG_STATE,
+      liveTimers: {
+        updatedAtIso: '2026-11-28T10:05:00.000Z',
+        updatedByDevice: 'dev-2',
+        updatedByNameMx: 'Papá',
+        activeFeedTimer: null,
+        activeSleepStartMs: 1_700_000_100_000,
+      },
+    };
+    const merged = mergeFamilyPayloads(local, incomingCleared);
+    expect(merged.liveTimers?.updatedByNameMx).toBe('Papá');
+    expect(merged.liveTimers?.activeFeedTimer).toBeNull();
+    expect(merged.liveTimers?.activeSleepStartMs).toBe(1_700_000_100_000);
+
+    const calledUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      calledUrls.push(String(input));
+      return new Response('true', { status: 200 });
+    };
+    const adapter = new SupabaseCloudSyncAdapter(
+      { enabled: true, url: 'https://example.invalid', anonKey: 'sb_publishable_test' },
+      mockFetch,
+    );
+    const reg = await adapter.registerPushToken({
+      code: 'ABCD-2345',
+      deviceId: 'dev-1',
+      caregiverNameMx: 'Mamá',
+      fcmToken: 'fcm-token-123',
+    });
+    expect(reg.registered).toBe(true);
+    await adapter.notifyHouseholdTimers({
+      code: 'ABCD-2345',
+      deviceId: 'dev-1',
+      caregiverNameMx: 'Mamá',
+      liveTimers: local.liveTimers!,
+      babyName: 'Daniela',
+    });
+    expect(calledUrls).toEqual([
+      'https://example.invalid/rest/v1/rpc/bbmx_register_push_token',
+      'https://example.invalid/functions/v1/notify-family-timer',
+    ]);
+  });
 });

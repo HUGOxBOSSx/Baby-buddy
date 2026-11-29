@@ -90,6 +90,15 @@ if ($CleanPrebuild -or -not (Test-Path (Join-Path $AndroidDir 'gradlew.bat'))) {
 }
 
 # 5. Compilar APK Release con Gradle (incremental + caché local)
+$externalGoogleServices = Join-Path $env:USERPROFILE '.baby-buddy-mx-google-services.json'
+$tempGoogleServices = Join-Path $AndroidDir 'app\google-services.json'
+$copiedGoogleServices = $false
+if (Test-Path $externalGoogleServices) {
+  Copy-Item -Path $externalGoogleServices -Destination $tempGoogleServices -Force
+  $copiedGoogleServices = $true
+  Write-Host 'Incluyendo google-services.json para FCM...' -ForegroundColor DarkGray
+}
+
 Write-Host "Compilando assembleRelease ($Architectures)..." -ForegroundColor Yellow
 Push-Location $AndroidDir
 try {
@@ -107,6 +116,9 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Falló gradlew assembleRelease.' }
 } finally {
   Pop-Location
+  if ($copiedGoogleServices -and (Test-Path $tempGoogleServices)) {
+    Remove-Item -Force $tempGoogleServices -ErrorAction SilentlyContinue
+  }
 }
 
 # 6. Copiar APK a dist-apk/

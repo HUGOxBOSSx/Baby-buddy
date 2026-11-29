@@ -18,6 +18,7 @@ import {
   isValidHour,
   loadOfflineEnvConfig,
   loadSupabaseSyncConfig,
+  mergeFamilyPayloads,
   parseActiveFeedTimer,
   parseDailyLogEntries,
   parseFamilySyncSession,
@@ -28,11 +29,13 @@ import {
   type ChildProfileSummary,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type FamilyBackupPayloadV1,
   type FamilySyncSession,
   type HealthLogState,
   type KeyValueStoragePort,
   type StageId,
   type SyncQueueItem,
+  type SyncedLiveTimers,
   type ThemeMode,
   type ThemeScheduleConfig,
 } from '@baby-buddy/core';
@@ -451,4 +454,146 @@ export async function savePersistedFamilySync(
     LOCAL_STORAGE_KEYS.familySync,
     JSON.stringify(session),
   );
+}
+
+export interface LiveTimersMeta {
+  readonly updatedAtIso: string;
+  readonly updatedByDevice: string;
+  readonly updatedByNameMx: string;
+}
+
+const LIVE_TIMERS_META_KEY = `${LOCAL_STORAGE_PREFIX}live_timers_meta`;
+
+export async function loadPersistedLiveTimersMeta(): Promise<LiveTimersMeta | null> {
+  const raw = await mobileStorage.getItem(LIVE_TIMERS_META_KEY);
+  if (!raw || raw.trim().length === 0) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (
+      typeof obj.updatedAtIso === 'string' &&
+      typeof obj.updatedByDevice === 'string' &&
+      typeof obj.updatedByNameMx === 'string'
+    ) {
+      return {
+        updatedAtIso: obj.updatedAtIso,
+        updatedByDevice: obj.updatedByDevice,
+        updatedByNameMx: obj.updatedByNameMx,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePersistedLiveTimersMeta(
+  meta: LiveTimersMeta,
+): Promise<void> {
+  await mobileStorage.setItem(LIVE_TIMERS_META_KEY, JSON.stringify(meta));
+}
+
+export async function pushPersistedHouseholdStateFromBackground(opts?: {
+  readonly notifyTimers?: boolean;
+}): Promise<void> {
+  if (!supabaseSyncConfig.enabled) return;
+  try {
+    const [
+      session,
+      multi,
+      singleProfile,
+      dailyLogs,
+      healthState,
+      activeFeedTimer,
+      activeSleepStartMs,
+      liveMeta,
+    ] = await Promise.all([
+      loadPersistedFamilySync(),
+      loadPersistedChildProfiles(),
+      loadPersistedChildProfile(),
+      loadPersistedDailyLogs(),
+      loadPersistedHealthState(),
+      loadPersistedActiveFeedTimer(),
+      loadPersistedActiveSleepStartMs(),
+      loadPersistedLiveTimersMeta(),
+    ]);
+    if (!session.householdCode) return;
+
+    const childProfiles =
+      multi.profiles.length > 0
+        ? multi.profiles
+        : singleProfile
+          ? [singleProfile]
+          : [];
+    const activeChildId =
+      multi.activeId ?? singleProfile?.id ?? childProfiles[0]?.id ?? null;
+    const activeChild =
+      childProfiles.find((p) => p.id === activeChildId) ?? childProfiles[0] ?? null;
+
+    const liveTimers: SyncedLiveTimers = {
+      updatedAtIso: liveMeta?.updatedAtIso ?? new Date().toISOString(),
+      updatedByDevice: liveMeta?.updatedByDevice ?? session.deviceId,
+      updatedByNameMx: liveMeta?.updatedByNameMx ?? session.caregiverNameMx,
+      activeFeedTimer,
+      activeSleepStartMs,
+    };
+
+    const localPayload: FamilyBackupPayloadV1 = {
+      schemaVersion: 1,
+      exportedAtIso: new Date().toISOString(),
+      childProfiles,
+      activeChildId,
+      dailyLogs,
+      healthState,
+      deletedIds: session.deletedIds,
+      liveTimers,
+    };
+
+    const remote = await supabaseSyncAdapter.joinHousehold({
+      code: session.householdCode,
+      deviceId: session.deviceId,
+      caregiverNameMx: session.caregiverNameMx,
+    });
+    const merged = remote.payload
+      ? mergeFamilyPayloads(localPayload, remote.payload)
+      : localPayload;
+    const pushed = await supabaseSyncAdapter.pushHousehold({
+      code: session.householdCode,
+      deviceId: session.deviceId,
+      caregiverNameMx: session.caregiverNameMx,
+      payload: merged,
+    });
+
+    const nextActive =
+      (activeChildId
+        ? merged.childProfiles.find((p) => p.id === activeChildId)
+        : undefined) ??
+      merged.childProfiles[0] ??
+      null;
+    await Promise.all([
+      savePersistedChildProfiles(merged.childProfiles, nextActive),
+      savePersistedDailyLogs(merged.dailyLogs),
+      savePersistedHealthState(merged.healthState),
+      savePersistedFamilySync({
+        ...session,
+        pingChannelId: pushed.pingChannelId || session.pingChannelId,
+        members: pushed.members,
+        lastSyncedAtIso: pushed.updatedAtIso,
+        deletedIds: merged.deletedIds ? [...merged.deletedIds] : session.deletedIds,
+      }),
+    ]);
+
+    if (opts?.notifyTimers && merged.liveTimers) {
+      await supabaseSyncAdapter.notifyHouseholdTimers({
+        code: session.householdCode,
+        deviceId: session.deviceId,
+        caregiverNameMx: session.caregiverNameMx,
+        liveTimers: merged.liveTimers,
+        babyName: activeChild?.nicknameMx ?? null,
+      });
+    }
+  } catch {
+    // Ignore background network errors cleanly.
+  }
 }

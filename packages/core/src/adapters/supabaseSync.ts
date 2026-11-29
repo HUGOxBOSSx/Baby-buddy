@@ -1,6 +1,7 @@
 import type {
   FamilyBackupPayloadV1,
   FamilyMemberSummary,
+  SyncedLiveTimers,
 } from '../domain/syncQueue';
 import {
   normalizeHouseholdCode,
@@ -227,6 +228,58 @@ export class SupabaseCloudSyncAdapter {
       p_device_id: params.deviceId,
     });
     return { deleted: Boolean(raw) };
+  }
+
+  async registerPushToken(params: {
+    readonly code: string;
+    readonly deviceId: string;
+    readonly caregiverNameMx: string;
+    readonly fcmToken: string;
+  }): Promise<{ readonly registered: boolean }> {
+    const raw = await this.callRpc<unknown>('bbmx_register_push_token', {
+      p_code: normalizeHouseholdCode(params.code),
+      p_device_id: params.deviceId,
+      p_caregiver_name: params.caregiverNameMx,
+      p_fcm_token: params.fcmToken,
+    });
+    return { registered: Boolean(raw) };
+  }
+
+  async notifyHouseholdTimers(params: {
+    readonly code: string;
+    readonly deviceId: string;
+    readonly caregiverNameMx: string;
+    readonly liveTimers: SyncedLiveTimers;
+    readonly babyName?: string | null;
+  }): Promise<void> {
+    if (!this.isEnabled() || !this.config.url || !this.config.anonKey) {
+      return;
+    }
+    const headers: Record<string, string> = {
+      apikey: this.config.anonKey,
+      'Content-Type': 'application/json',
+    };
+    if (this.config.anonKey.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${this.config.anonKey}`;
+    }
+    try {
+      await this.fetchImpl(
+        `${this.config.url}/functions/v1/notify-family-timer`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            code: normalizeHouseholdCode(params.code),
+            deviceId: params.deviceId,
+            caregiverNameMx: params.caregiverNameMx,
+            liveTimers: params.liveTimers,
+            babyName: params.babyName ?? null,
+          }),
+        },
+      );
+    } catch {
+      // Edge function is optional; ignore network or undeployed function errors cleanly.
+    }
   }
 
   subscribeToHouseholdPings(params: {

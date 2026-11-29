@@ -5,9 +5,11 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OnboardingGate } from '../components/OnboardingGate';
 import { ThemeProvider, useThemeContext } from '../components/ThemeProvider';
+import { registerBackgroundTimerPushTask } from '../lib/backgroundTimerPush';
 import { registerNotifeeBackgroundHandler } from '../lib/liveTimerNotifications';
 
 registerNotifeeBackgroundHandler();
+registerBackgroundTimerPushTask();
 
 function RootNavigatorContent() {
   const { mode, palette, onboardingAccepted, statusAnnouncement } =

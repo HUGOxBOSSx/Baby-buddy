@@ -12,8 +12,12 @@ import {
   loadPersistedActiveFeedTimer,
   loadPersistedActiveSleepStartMs,
   loadPersistedChildProfile,
+  loadPersistedFamilySync,
+  loadPersistedLiveTimersMeta,
   pauseOrResumePersistedFeedTimer,
+  pushPersistedHouseholdStateFromBackground,
   savePersistedFeedTimerEntry,
+  savePersistedLiveTimersMeta,
   savePersistedSleepTimerEntry,
 } from './localAdapter';
 
@@ -83,6 +87,7 @@ export async function syncLiveTimerNotification(opts: {
   readonly activeFeedTimer: ActiveFeedTimer | null;
   readonly activeSleepStartMs: number | null;
   readonly babyName?: string | null;
+  readonly startedByNameMx?: string | null;
 }): Promise<void> {
   if (!isNativeNotifeeSupported()) return;
   try {
@@ -90,13 +95,14 @@ export async function syncLiveTimerNotification(opts: {
     if (!resolved) return;
     const { notifee } = resolved;
 
-    const { activeFeedTimer, activeSleepStartMs, babyName } = opts;
+    const { activeFeedTimer, activeSleepStartMs, babyName, startedByNameMx } = opts;
     if (!activeFeedTimer && activeSleepStartMs === null) {
       await notifee.cancelNotification(LIVE_TIMER_NOTIFICATION_ID);
       return;
     }
 
     await ensureLiveTimerChannel(resolved);
+    const bySuffix = startedByNameMx ? ` (${startedByNameMx})` : '';
     const nameSuffix = babyName ? ` · ${babyName}` : '';
     const now = Date.now();
 
@@ -110,7 +116,7 @@ export async function syncLiveTimerNotification(opts: {
       if (activeFeedTimer.paused) {
         await notifee.displayNotification({
           id: LIVE_TIMER_NOTIFICATION_ID,
-          title: `⏸ Toma en pausa${nameSuffix}`,
+          title: `⏸ Toma en pausa${bySuffix}${nameSuffix}`,
           body: `${sideLabel} · ${formatTimerClock(elapsedSec)}`,
           android: {
             channelId: LIVE_TIMER_CHANNEL_ID,
@@ -128,7 +134,7 @@ export async function syncLiveTimerNotification(opts: {
       } else {
         await notifee.displayNotification({
           id: LIVE_TIMER_NOTIFICATION_ID,
-          title: `🍼 Toma en curso${nameSuffix}`,
+          title: `🍼 Toma en curso${bySuffix}${nameSuffix}`,
           body: `${sideLabel} · cronómetro activo`,
           android: {
             channelId: LIVE_TIMER_CHANNEL_ID,
@@ -152,7 +158,7 @@ export async function syncLiveTimerNotification(opts: {
     if (activeSleepStartMs !== null) {
       await notifee.displayNotification({
         id: LIVE_TIMER_NOTIFICATION_ID,
-        title: `😴 Siesta en curso${nameSuffix}`,
+        title: `😴 Siesta en curso${bySuffix}${nameSuffix}`,
         body: 'Cronómetro de descanso activo',
         android: {
           channelId: LIVE_TIMER_CHANNEL_ID,
@@ -198,16 +204,25 @@ export async function handleLiveTimerAction(
       return false;
   }
 
-  const [nextFeed, nextSleep, profile] = await Promise.all([
+  const [nextFeed, nextSleep, profile, session] = await Promise.all([
     loadPersistedActiveFeedTimer(),
     loadPersistedActiveSleepStartMs(),
     loadPersistedChildProfile(),
+    loadPersistedFamilySync(),
   ]);
+  await savePersistedLiveTimersMeta({
+    updatedAtIso: new Date().toISOString(),
+    updatedByDevice: session.deviceId,
+    updatedByNameMx: session.caregiverNameMx,
+  });
+  const meta = await loadPersistedLiveTimersMeta();
   await syncLiveTimerNotification({
     activeFeedTimer: nextFeed,
     activeSleepStartMs: nextSleep,
     babyName: profile?.nicknameMx ?? null,
+    startedByNameMx: meta?.updatedByNameMx ?? null,
   });
+  void pushPersistedHouseholdStateFromBackground({ notifyTimers: true });
   return true;
 }
 

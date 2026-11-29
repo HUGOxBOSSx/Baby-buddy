@@ -46,6 +46,7 @@ import {
   type MedicationLogEntry,
   type StageId,
   type StoredSnapshotSummary,
+  type SyncedLiveTimers,
   type TemperatureLogEntry,
   type ThemeMode,
   type ThemeScheduleConfig,
@@ -553,7 +554,7 @@ function recordDeletedSyncId(deletedId: string): void {
   });
 }
 
-function scheduleWebAutoPush(): void {
+function scheduleWebAutoPush(delayMs = 1500): void {
   if (typeof window === 'undefined' || !supabaseSyncConfig.enabled) return;
   const snap = getLocalAppSnapshot();
   if (!snap.familySync.householdCode) return;
@@ -563,11 +564,11 @@ function scheduleWebAutoPush(): void {
   webAutoPushTimer = setTimeout(() => {
     webAutoPushTimer = null;
     void syncStoredFamilyNow();
-  }, 1500);
+  }, delayMs);
 }
 
 function recordSyncMutation(
-  entityType: 'profile' | 'daily_log' | 'health_log',
+  entityType: 'profile' | 'daily_log' | 'health_log' | 'live_timer',
   entityId: string,
   operation: 'upsert' | 'delete',
 ): void {
@@ -589,7 +590,7 @@ function recordSyncMutation(
   if (operation === 'delete') {
     recordDeletedSyncId(entityId);
   }
-  scheduleWebAutoPush();
+  scheduleWebAutoPush(entityType === 'live_timer' ? 300 : 1500);
 }
 
 export function saveStoredChildProfile(
@@ -740,6 +741,47 @@ export function deleteStoredDailyLogEntry(id: string): void {
   notifyLocalStoreChange();
 }
 
+const WEB_LIVE_TIMERS_META_KEY = `${LOCAL_STORAGE_PREFIX}live_timers_meta`;
+
+interface WebLiveTimersMeta {
+  readonly updatedAtIso: string;
+  readonly updatedByDevice: string;
+  readonly updatedByNameMx: string;
+}
+
+function readWebLiveTimersMeta(): WebLiveTimersMeta | null {
+  const raw = browserStorage.getItemSync(WEB_LIVE_TIMERS_META_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (
+      typeof parsed.updatedAtIso === 'string' &&
+      typeof parsed.updatedByDevice === 'string' &&
+      typeof parsed.updatedByNameMx === 'string'
+    ) {
+      return {
+        updatedAtIso: parsed.updatedAtIso,
+        updatedByDevice: parsed.updatedByDevice,
+        updatedByNameMx: parsed.updatedByNameMx,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function touchWebLiveTimersMeta(): void {
+  const snap = getLocalAppSnapshot();
+  const meta: WebLiveTimersMeta = {
+    updatedAtIso: new Date().toISOString(),
+    updatedByDevice: snap.familySync.deviceId,
+    updatedByNameMx: snap.familySync.caregiverNameMx,
+  };
+  browserStorage.setItemSync(WEB_LIVE_TIMERS_META_KEY, JSON.stringify(meta));
+  recordSyncMutation('live_timer', 'active', 'upsert');
+}
+
 export function startStoredFeedTimer(
   side: 'breast_left' | 'breast_right',
 ): void {
@@ -753,6 +795,7 @@ export function startStoredFeedTimer(
     LOCAL_STORAGE_KEYS.activeFeedTimer,
     JSON.stringify(timer),
   );
+  touchWebLiveTimersMeta();
   notifyLocalStoreChange();
 }
 
@@ -773,6 +816,7 @@ export function togglePauseStoredFeedTimer(): void {
     LOCAL_STORAGE_KEYS.activeFeedTimer,
     JSON.stringify(next),
   );
+  touchWebLiveTimersMeta();
   notifyLocalStoreChange();
 }
 
@@ -792,16 +836,19 @@ export function saveStoredActiveFeedTimer(): void {
     durationSec: Math.max(1, durationSec),
   };
   browserStorage.removeItemSync(LOCAL_STORAGE_KEYS.activeFeedTimer);
+  touchWebLiveTimersMeta();
   addStoredDailyLogEntry(entry);
 }
 
 export function cancelStoredActiveFeedTimer(): void {
   browserStorage.removeItemSync(LOCAL_STORAGE_KEYS.activeFeedTimer);
+  touchWebLiveTimersMeta();
   notifyLocalStoreChange();
 }
 
 export function startStoredSleepTimer(offsetMin = 0): void {
   transientSleepStartMs = Date.now() - Math.max(0, offsetMin) * 60_000;
+  touchWebLiveTimersMeta();
   notifyLocalStoreChange();
 }
 
@@ -813,6 +860,7 @@ export function saveStoredActiveSleepTimer(noteMx?: string): void {
     Math.round((now - transientSleepStartMs) / 1000),
   );
   transientSleepStartMs = null;
+  touchWebLiveTimersMeta();
   addStoredDailyLogEntry({
     id: `sleep-${now}`,
     kind: 'sleep',
@@ -824,6 +872,7 @@ export function saveStoredActiveSleepTimer(noteMx?: string): void {
 
 export function cancelStoredSleepTimer(): void {
   transientSleepStartMs = null;
+  touchWebLiveTimersMeta();
   notifyLocalStoreChange();
 }
 
@@ -986,6 +1035,14 @@ export function importStoredFamilyBackup(rawJson: string): {
 
 function buildCurrentWebPayload(): FamilyBackupPayloadV1 {
   const snap = getLocalAppSnapshot();
+  const meta = readWebLiveTimersMeta();
+  const liveTimers: SyncedLiveTimers = {
+    updatedAtIso: meta?.updatedAtIso ?? new Date(0).toISOString(),
+    updatedByDevice: meta?.updatedByDevice ?? snap.familySync.deviceId,
+    updatedByNameMx: meta?.updatedByNameMx ?? snap.familySync.caregiverNameMx,
+    activeFeedTimer: snap.activeFeedTimer,
+    activeSleepStartMs: snap.activeSleepStartMs,
+  };
   return {
     schemaVersion: 1,
     exportedAtIso: new Date().toISOString(),
@@ -994,6 +1051,7 @@ function buildCurrentWebPayload(): FamilyBackupPayloadV1 {
     dailyLogs: snap.dailyLogs,
     healthState: snap.healthState,
     deletedIds: snap.familySync.deletedIds,
+    liveTimers,
   };
 }
 
@@ -1034,6 +1092,29 @@ function applyMergedWebPayload(merged: FamilyBackupPayloadV1): void {
     LOCAL_STORAGE_KEYS.healthState,
     JSON.stringify(merged.healthState),
   );
+  const localMeta = readWebLiveTimersMeta();
+  if (
+    merged.liveTimers &&
+    (!localMeta || merged.liveTimers.updatedAtIso > localMeta.updatedAtIso)
+  ) {
+    browserStorage.setItemSync(
+      WEB_LIVE_TIMERS_META_KEY,
+      JSON.stringify({
+        updatedAtIso: merged.liveTimers.updatedAtIso,
+        updatedByDevice: merged.liveTimers.updatedByDevice,
+        updatedByNameMx: merged.liveTimers.updatedByNameMx,
+      }),
+    );
+    if (merged.liveTimers.activeFeedTimer) {
+      browserStorage.setItemSync(
+        LOCAL_STORAGE_KEYS.activeFeedTimer,
+        JSON.stringify(merged.liveTimers.activeFeedTimer),
+      );
+    } else {
+      browserStorage.removeItemSync(LOCAL_STORAGE_KEYS.activeFeedTimer);
+    }
+    transientSleepStartMs = merged.liveTimers.activeSleepStartMs;
+  }
 }
 
 export function setStoredCaregiverName(nameMx: string): void {
@@ -1101,6 +1182,18 @@ export async function syncStoredFamilyNow(): Promise<{
     browserStorage.setItemSync(LOCAL_STORAGE_KEYS.syncQueue, '[]');
     transientFamilySyncStatus = 'synced';
     notifyLocalStoreChange();
+    if (
+      merged.liveTimers &&
+      merged.liveTimers.updatedByDevice === snap.familySync.deviceId
+    ) {
+      void supabaseSyncAdapter.notifyHouseholdTimers({
+        code: snap.familySync.householdCode,
+        deviceId: snap.familySync.deviceId,
+        caregiverNameMx: snap.familySync.caregiverNameMx,
+        liveTimers: merged.liveTimers,
+        babyName: snap.childProfile?.nicknameMx ?? null,
+      });
+    }
     return { ok: true, messageMx: '✓ Familia sincronizada en la nube.' };
   } catch (err) {
     const msg =

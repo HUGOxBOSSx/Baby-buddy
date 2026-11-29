@@ -1,4 +1,9 @@
-import { parseDailyLogEntries, type DailyLogEntry } from './dailyLog';
+import {
+  parseActiveFeedTimer,
+  parseDailyLogEntries,
+  type ActiveFeedTimer,
+  type DailyLogEntry,
+} from './dailyLog';
 import {
   EMPTY_HEALTH_LOG_STATE,
   parseHealthLogState,
@@ -6,8 +11,16 @@ import {
 } from './healthLog';
 import type { ChildProfileSummary } from './profile';
 
-export type SyncEntityType = 'profile' | 'daily_log' | 'health_log';
+export type SyncEntityType = 'profile' | 'daily_log' | 'health_log' | 'live_timer';
 export type SyncOperation = 'upsert' | 'delete';
+
+export interface SyncedLiveTimers {
+  readonly updatedAtIso: string;
+  readonly updatedByDevice: string;
+  readonly updatedByNameMx: string;
+  readonly activeFeedTimer: ActiveFeedTimer | null;
+  readonly activeSleepStartMs: number | null;
+}
 
 export interface SyncQueueItem {
   readonly id: string;
@@ -25,6 +38,7 @@ export interface FamilyBackupPayloadV1 {
   readonly dailyLogs: readonly DailyLogEntry[];
   readonly healthState: HealthLogState;
   readonly deletedIds?: readonly string[];
+  readonly liveTimers?: SyncedLiveTimers;
 }
 
 export function enqueueSyncMutation(
@@ -49,7 +63,8 @@ export function parseSyncQueue(raw: string | null): readonly SyncQueueItem[] {
         typeof obj.id === 'string' &&
         (obj.entityType === 'profile' ||
           obj.entityType === 'daily_log' ||
-          obj.entityType === 'health_log') &&
+          obj.entityType === 'health_log' ||
+          obj.entityType === 'live_timer') &&
         typeof obj.entityId === 'string' &&
         (obj.operation === 'upsert' || obj.operation === 'delete') &&
         typeof obj.updatedAtIso === 'string'
@@ -182,6 +197,33 @@ export function parseFamilyBackupJson(
       ? obj.deletedIds.filter((id): id is string => typeof id === 'string')
       : undefined;
 
+    let liveTimers: SyncedLiveTimers | undefined;
+    if (typeof obj.liveTimers === 'object' && obj.liveTimers !== null) {
+      const lt = obj.liveTimers as Record<string, unknown>;
+      if (
+        typeof lt.updatedAtIso === 'string' &&
+        typeof lt.updatedByDevice === 'string' &&
+        typeof lt.updatedByNameMx === 'string'
+      ) {
+        const parsedFeed =
+          lt.activeFeedTimer && typeof lt.activeFeedTimer === 'object'
+            ? parseActiveFeedTimer(JSON.stringify(lt.activeFeedTimer))
+            : null;
+        const parsedSleep =
+          typeof lt.activeSleepStartMs === 'number' &&
+          Number.isFinite(lt.activeSleepStartMs)
+            ? lt.activeSleepStartMs
+            : null;
+        liveTimers = {
+          updatedAtIso: lt.updatedAtIso,
+          updatedByDevice: lt.updatedByDevice,
+          updatedByNameMx: lt.updatedByNameMx,
+          activeFeedTimer: parsedFeed,
+          activeSleepStartMs: parsedSleep,
+        };
+      }
+    }
+
     return {
       schemaVersion: 1,
       exportedAtIso: obj.exportedAtIso,
@@ -190,6 +232,7 @@ export function parseFamilyBackupJson(
       dailyLogs,
       healthState,
       ...(deletedIds && deletedIds.length > 0 ? { deletedIds } : {}),
+      ...(liveTimers ? { liveTimers } : {}),
     };
   } catch {
     return null;
@@ -238,6 +281,16 @@ export function mergeFamilyPayloads(
 
   const mergedDeletedIds = Array.from(deletedSet).slice(-500);
 
+  let mergedLiveTimers: SyncedLiveTimers | undefined;
+  if (local.liveTimers && incoming.liveTimers) {
+    mergedLiveTimers =
+      incoming.liveTimers.updatedAtIso > local.liveTimers.updatedAtIso
+        ? incoming.liveTimers
+        : local.liveTimers;
+  } else {
+    mergedLiveTimers = incoming.liveTimers ?? local.liveTimers;
+  }
+
   return {
     schemaVersion: 1,
     exportedAtIso:
@@ -249,6 +302,7 @@ export function mergeFamilyPayloads(
     dailyLogs: mergedLogs,
     healthState: mergedHealth,
     deletedIds: mergedDeletedIds,
+    ...(mergedLiveTimers ? { liveTimers: mergedLiveTimers } : {}),
   };
 }
 

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Baby Buddy MX",
     "slug": "baby-buddy-mx",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "scheme": "babybuddymx",
     "orientation": "portrait",
     "icon": "./assets/mascot/mascot-home.png",
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "mx.babybuddy.app",
-      "versionCode": 5,
+      "versionCode": 6,
       "permissions": [
         "POST_NOTIFICATIONS",
         "ACCESS_COARSE_LOCATION",
@@ -46,7 +46,8 @@
           "locationWhenInUsePermission": "Baby Buddy MX usa tu ubicación para consultar el clima local y recomendarte la ropa adecuada para tu bebé."
         }
       ],
-      "./plugins/withNotifeeRepo"
+      "./plugins/withNotifeeRepo",
+      "./plugins/withOptionalGoogleServices"
     ],
     "experiments": {
       "typedRoutes": true
