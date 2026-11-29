@@ -41,10 +41,28 @@ export function GrowthChartCard({
   const latest = points[points.length - 1];
   const minVal = metric === 'weight' ? 0 : 40;
   const maxVal = curve[curve.length - 1]?.p97 ?? (metric === 'weight' ? 12 : 80);
+  const yFractions = [6, 5, 4, 3, 2, 1, 0].map((i) => i / 6);
+
+  // Map each measurement to its single nearest curve bucket so it never renders twice
+  const pointByCurveIndex = new Map<number, (typeof points)[number]>();
+  for (const pt of points) {
+    let bestIdx = 0;
+    let bestDiff = Number.POSITIVE_INFINITY;
+    curve.forEach((c, idx) => {
+      const diff = Math.abs(c.month - pt.ageMonths);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = idx;
+      }
+    });
+    if (curve.length > 0) {
+      pointByCurveIndex.set(bestIdx, pt);
+    }
+  }
 
   return (
     <View
-      className="rounded-2xl border p-3 gap-3"
+      className="rounded-2xl border px-2 py-2.5 gap-2.5"
       style={{
         backgroundColor: palette.bgElevated,
         borderColor: palette.borderInteractive,
@@ -104,16 +122,16 @@ export function GrowthChartCard({
       </View>
 
       <View
-        className="rounded-xl border p-2 gap-2"
+        className="rounded-xl border px-1.5 py-2 gap-1.5"
         style={{ backgroundColor: palette.bgCard, borderColor: palette.borderInteractive }}
       >
-        <View className="flex-row items-stretch gap-1">
+        <View className="flex-row items-stretch gap-0.5">
           {/* Y-axis value labels */}
           <View
-            className="justify-between items-end pb-4 pr-0.5"
-            style={{ width: 28, height: 132 }}
+            className="justify-between items-start pb-4"
+            style={{ width: 22, height: 168 }}
           >
-            {[1, 0.67, 0.33, 0].map((frac) => {
+            {yFractions.map((frac) => {
               const tickVal = Math.round(minVal + (maxVal - minVal) * frac);
               return (
                 <Text
@@ -129,12 +147,12 @@ export function GrowthChartCard({
           </View>
 
           {/* Chart plot area with subtle gridlines */}
-          <View className="flex-1 h-33 relative">
+          <View className="flex-1 relative" style={{ height: 168 }}>
             {/* Horizontal gridlines */}
             <View
               className="absolute inset-x-0 top-0 bottom-4 pointer-events-none"
             >
-              {[0, 0.33, 0.67, 1].map((frac) => (
+              {yFractions.map((frac) => (
                 <View
                   key={`grid-h-${frac}`}
                   style={{
@@ -154,9 +172,7 @@ export function GrowthChartCard({
               {curve.map((pt, idx) => {
                 const bandBottom = ((pt.p3 - minVal) / (maxVal - minVal)) * 100;
                 const bandTop = ((pt.p97 - minVal) / (maxVal - minVal)) * 100;
-                const babyAtBucket = points.find(
-                  (p) => Math.abs(p.ageMonths - pt.month) <= horizon / 10,
-                );
+                const babyAtBucket = pointByCurveIndex.get(idx);
                 const babyVal =
                   metric === 'weight' ? babyAtBucket?.weightKg : babyAtBucket?.heightCm;
                 const babyPct =
