@@ -18,7 +18,7 @@ import {
 } from './localAdapter';
 
 export const LIVE_TIMER_NOTIFICATION_ID = 'bbmx-live-timer';
-const LIVE_TIMER_CHANNEL_ID = 'baby-buddy-live-timer';
+const LIVE_TIMER_CHANNEL_ID = 'baby-buddy-live-timer-v2';
 
 export const ACTION_PAUSE_FEED = 'bbmx_pause_feed';
 export const ACTION_RESUME_FEED = 'bbmx_resume_feed';
@@ -27,32 +27,55 @@ export const ACTION_CANCEL_FEED = 'bbmx_cancel_feed';
 export const ACTION_SAVE_SLEEP = 'bbmx_save_sleep';
 export const ACTION_CANCEL_SLEEP = 'bbmx_cancel_sleep';
 
+interface ResolvedNotifee {
+  readonly notifee: typeof NotifeeType.default;
+  readonly importanceDefault: number;
+  readonly actionPressType: number;
+}
+
 function isNativeNotifeeSupported(): boolean {
   return Platform.OS === 'android' && !isRunningInExpoGo();
 }
 
-async function getNotifeeModule(): Promise<typeof NotifeeType | null> {
+async function getNotifeeModule(): Promise<ResolvedNotifee | null> {
   if (!isNativeNotifeeSupported()) return null;
   try {
-    const raw = (await import('@notifee/react-native')) as unknown as
-      | (typeof NotifeeType & { readonly default?: typeof NotifeeType })
-      | undefined;
-    const mod = raw && 'default' in raw && raw.default ? raw.default : raw;
-    return mod ?? null;
-  } catch {
+    const raw = (await import('@notifee/react-native')) as unknown as {
+      readonly default?: typeof NotifeeType.default & {
+        readonly default?: typeof NotifeeType.default;
+      };
+      readonly AndroidImportance?: { readonly DEFAULT?: number };
+      readonly EventType?: { readonly ACTION_PRESS?: number };
+    };
+    const candidate =
+      raw?.default?.default ??
+      raw?.default ??
+      (raw as unknown as typeof NotifeeType.default);
+    if (!candidate || typeof candidate.displayNotification !== 'function') {
+      console.warn('[liveTimerNotifications] Notifee module missing displayNotification');
+      return null;
+    }
+    return {
+      notifee: candidate,
+      importanceDefault: raw?.AndroidImportance?.DEFAULT ?? 3,
+      actionPressType: raw?.EventType?.ACTION_PRESS ?? 2,
+    };
+  } catch (err) {
+    console.warn('[liveTimerNotifications] Failed to load @notifee/react-native', err);
     return null;
   }
 }
 
-async function ensureLiveTimerChannel(mod: typeof NotifeeType): Promise<void> {
+async function ensureLiveTimerChannel(resolved: ResolvedNotifee): Promise<void> {
   try {
-    await mod.default.createChannel({
+    await resolved.notifee.createChannel({
       id: LIVE_TIMER_CHANNEL_ID,
       name: 'Cronómetros en vivo (toma y siesta)',
-      importance: mod.AndroidImportance.LOW,
+      importance: resolved.importanceDefault,
+      vibration: false,
     });
-  } catch {
-    // Ignore channel errors on unsupported Android versions.
+  } catch (err) {
+    console.warn('[liveTimerNotifications] createChannel failed', err);
   }
 }
 
@@ -63,9 +86,9 @@ export async function syncLiveTimerNotification(opts: {
 }): Promise<void> {
   if (!isNativeNotifeeSupported()) return;
   try {
-    const mod = await getNotifeeModule();
-    if (!mod) return;
-    const notifee = mod.default;
+    const resolved = await getNotifeeModule();
+    if (!resolved) return;
+    const { notifee } = resolved;
 
     const { activeFeedTimer, activeSleepStartMs, babyName } = opts;
     if (!activeFeedTimer && activeSleepStartMs === null) {
@@ -73,7 +96,7 @@ export async function syncLiveTimerNotification(opts: {
       return;
     }
 
-    await ensureLiveTimerChannel(mod);
+    await ensureLiveTimerChannel(resolved);
     const nameSuffix = babyName ? ` · ${babyName}` : '';
     const now = Date.now();
 
@@ -146,8 +169,8 @@ export async function syncLiveTimerNotification(opts: {
         },
       });
     }
-  } catch {
-    // Ignore native errors cleanly.
+  } catch (err) {
+    console.warn('[liveTimerNotifications] sync failed', err);
   }
 }
 
@@ -194,15 +217,17 @@ export function registerNotifeeBackgroundHandler(): void {
   if (!isNativeNotifeeSupported() || bgRegistered) return;
   bgRegistered = true;
   void getNotifeeModule()
-    .then((mod) => {
-      if (!mod) return;
-      mod.default.onBackgroundEvent(async ({ type, detail }) => {
-        if (type === mod.EventType.ACTION_PRESS && detail.pressAction?.id) {
+    .then((resolved) => {
+      if (!resolved) return;
+      resolved.notifee.onBackgroundEvent(async ({ type, detail }) => {
+        if (type === resolved.actionPressType && detail.pressAction?.id) {
           await handleLiveTimerAction(detail.pressAction.id);
         }
       });
     })
-    .catch(() => {});
+    .catch((err) => {
+      console.warn('[liveTimerNotifications] onBackgroundEvent failed', err);
+    });
 }
 
 export function subscribeNotifeeForegroundActions(
@@ -214,10 +239,10 @@ export function subscribeNotifeeForegroundActions(
   let cancelled = false;
   let unsubscribe: (() => void) | null = null;
   void getNotifeeModule()
-    .then((mod) => {
-      if (!mod || cancelled) return;
-      unsubscribe = mod.default.onForegroundEvent(({ type, detail }) => {
-        if (type === mod.EventType.ACTION_PRESS && detail.pressAction?.id) {
+    .then((resolved) => {
+      if (!resolved || cancelled) return;
+      unsubscribe = resolved.notifee.onForegroundEvent(({ type, detail }) => {
+        if (type === resolved.actionPressType && detail.pressAction?.id) {
           void handleLiveTimerAction(detail.pressAction.id).then((handled) => {
             if (handled) {
               onActionHandled();
@@ -226,7 +251,9 @@ export function subscribeNotifeeForegroundActions(
         }
       });
     })
-    .catch(() => {});
+    .catch((err) => {
+      console.warn('[liveTimerNotifications] onForegroundEvent failed', err);
+    });
   return () => {
     cancelled = true;
     unsubscribe?.();
