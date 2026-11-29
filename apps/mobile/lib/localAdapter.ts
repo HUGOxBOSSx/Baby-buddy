@@ -9,14 +9,18 @@ import {
   OfflineDeploymentInfoStub,
   OfflineGeminiAssistantStub,
   OfflineSupabasePortStub,
+  SupabaseCloudSyncAdapter,
   assertEthicalComplianceConfig,
   computeTimerElapsedSec,
   createChildProfileSummary,
+  generateDeviceId,
   isStageId,
   isValidHour,
   loadOfflineEnvConfig,
+  loadSupabaseSyncConfig,
   parseActiveFeedTimer,
   parseDailyLogEntries,
+  parseFamilySyncSession,
   parseHealthLogState,
   parseSyncQueue,
   resolveLiveChildProfile,
@@ -24,6 +28,7 @@ import {
   type ChildProfileSummary,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type FamilySyncSession,
   type HealthLogState,
   type KeyValueStoragePort,
   type StageId,
@@ -406,4 +411,44 @@ export async function savePersistedSleepTimerEntry(): Promise<void> {
 
 export async function cancelPersistedSleepTimer(): Promise<void> {
   await savePersistedActiveSleepStartMs(null);
+}
+
+export const supabaseSyncConfig = loadSupabaseSyncConfig({
+  EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+  NEXT_PUBLIC_APP_MODE: process.env.NEXT_PUBLIC_APP_MODE,
+});
+
+export const supabaseSyncAdapter = new SupabaseCloudSyncAdapter(
+  supabaseSyncConfig,
+);
+
+export function createDefaultFamilySyncSession(): FamilySyncSession {
+  return {
+    householdCode: null,
+    pingChannelId: null,
+    deviceId: generateDeviceId(),
+    caregiverNameMx: 'Mamá',
+    lastSyncedAtIso: null,
+    members: [],
+    deletedIds: [],
+  };
+}
+
+export async function loadPersistedFamilySync(): Promise<FamilySyncSession> {
+  const raw = await mobileStorage.getItem(LOCAL_STORAGE_KEYS.familySync);
+  const parsed = parseFamilySyncSession(raw);
+  if (parsed) return parsed;
+  const fresh = createDefaultFamilySyncSession();
+  await savePersistedFamilySync(fresh);
+  return fresh;
+}
+
+export async function savePersistedFamilySync(
+  session: FamilySyncSession,
+): Promise<void> {
+  await mobileStorage.setItem(
+    LOCAL_STORAGE_KEYS.familySync,
+    JSON.stringify(session),
+  );
 }

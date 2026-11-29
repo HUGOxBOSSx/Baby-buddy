@@ -5,15 +5,20 @@ import {
   EMPTY_HEALTH_LOG_STATE,
   ETHICAL_GUARDRAILS,
   STAGE_SPECS,
+  SupabaseSyncError,
   assertEthicalComplianceConfig,
   computeLocalRemindersMx,
   createChildProfileSummary,
   enqueueSyncMutation,
   exportFamilyBackupJson,
+  generateHouseholdCode,
   getThemePalette,
+  isValidHouseholdCode,
   mergeChildProfiles,
   mergeDailyLogEntries,
+  mergeFamilyPayloads,
   mergeHealthLogState,
+  normalizeHouseholdCode,
   parseFamilyBackupJson,
   resolveDateRangePreset,
   resolveEffectiveThemeMode,
@@ -23,6 +28,9 @@ import {
   type ChildProfileSummary,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type FamilyBackupPayloadV1,
+  type FamilySyncSession,
+  type FamilySyncStatus,
   type GrowthLogEntry,
   type HealthLogState,
   type MedicationLogEntry,
@@ -60,11 +68,13 @@ import {
 } from '../lib/notifications';
 import {
   accountLifecycleAdapter,
+  createDefaultFamilySyncSession,
   loadPersistedActiveFeedTimer,
   loadPersistedActiveSleepStartMs,
   loadPersistedChildProfile,
   loadPersistedChildProfiles,
   loadPersistedDailyLogs,
+  loadPersistedFamilySync,
   loadPersistedHealthState,
   loadPersistedStageId,
   loadPersistedSyncQueue,
@@ -75,11 +85,14 @@ import {
   savePersistedChildProfile,
   savePersistedChildProfiles,
   savePersistedDailyLogs,
+  savePersistedFamilySync,
   savePersistedHealthState,
   savePersistedStageId,
   savePersistedSyncQueue,
   savePersistedThemeMode,
   savePersistedThemeSchedule,
+  supabaseSyncAdapter,
+  supabaseSyncConfig,
 } from '../lib/localAdapter';
 
 assertEthicalComplianceConfig(ETHICAL_GUARDRAILS);
@@ -146,6 +159,25 @@ export interface ThemeContextValue {
   readonly toggleVaccineCompleted: (vaccineId: string) => void;
   readonly toggleMilestoneCompleted: (milestoneId: string) => void;
   readonly pendingSyncCount: number;
+  readonly familySync: FamilySyncSession;
+  readonly familySyncStatus: FamilySyncStatus;
+  readonly familySyncErrorMx: string | null;
+  readonly cloudSyncConfigured: boolean;
+  readonly setCaregiverName: (nameMx: string) => void;
+  readonly createFamilyHousehold: () => Promise<{
+    readonly ok: boolean;
+    readonly code?: string;
+    readonly messageMx: string;
+  }>;
+  readonly joinFamilyHousehold: (code: string) => Promise<{
+    readonly ok: boolean;
+    readonly messageMx: string;
+  }>;
+  readonly syncFamilyNow: () => Promise<{
+    readonly ok: boolean;
+    readonly messageMx: string;
+  }>;
+  readonly leaveFamilyHousehold: () => Promise<void>;
   readonly exportFamilyBackup: () => string;
   readonly importFamilyBackup: (rawJson: string) => {
     readonly ok: boolean;
@@ -194,6 +226,15 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     EMPTY_HEALTH_LOG_STATE,
   );
   const [syncQueue, setSyncQueue] = useState<readonly SyncQueueItem[]>([]);
+  const [familySync, setFamilySync] = useState<FamilySyncSession>(() =>
+    createDefaultFamilySyncSession(),
+  );
+  const [familySyncStatus, setFamilySyncStatus] = useState<FamilySyncStatus>(
+    supabaseSyncConfig.enabled ? 'idle' : 'local_only',
+  );
+  const [familySyncErrorMx, setFamilySyncErrorMx] = useState<string | null>(
+    null,
+  );
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
   const [hydrated, setHydrated] = useState(false);
   const [iconsLoaded, setIconsLoaded] = useState(false);
@@ -384,6 +425,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       loadPersistedActiveSleepStartMs(),
       loadPersistedHealthState(),
       loadPersistedSyncQueue(),
+      loadPersistedFamilySync(),
     ])
       .then(
         ([
@@ -399,6 +441,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           savedSleepStartMs,
           savedHealth,
           savedQueue,
+          savedFamilySync,
         ]) => {
           if (!active) {
             return;
@@ -429,6 +472,14 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           setActiveSleepStartMs(savedSleepStartMs);
           setHealthState(savedHealth);
           setSyncQueue(savedQueue);
+          setFamilySync(savedFamilySync);
+          setFamilySyncStatus(
+            supabaseSyncConfig.enabled
+              ? savedFamilySync.householdCode
+                ? 'synced'
+                : 'idle'
+              : 'local_only',
+          );
           setHydrated(true);
         },
       )
@@ -494,6 +545,17 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     [],
   );
 
+  const recordDeletedId = useCallback((deletedId: string) => {
+    setFamilySync((prev) => {
+      const nextIds = Array.from(new Set([...prev.deletedIds, deletedId])).slice(
+        -500,
+      );
+      const next: FamilySyncSession = { ...prev, deletedIds: nextIds };
+      void savePersistedFamilySync(next);
+      return next;
+    });
+  }, []);
+
   const saveChildProfile = useCallback(
     async (input: Omit<CreateChildProfileInput, 'id'>) => {
       const saved = await savePersistedChildProfile(input, childProfile?.id);
@@ -504,10 +566,11 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       setChildProfiles(nextList);
       setChildProfile(saved);
       setSelectedStageState(saved.stageId);
+      enqueueSync('profile', saved.id, 'upsert');
       await refreshSnapshot();
       return saved;
     },
-    [childProfile?.id, childProfiles, refreshSnapshot],
+    [childProfile?.id, childProfiles, enqueueSync, refreshSnapshot],
   );
 
   const addChildProfile = useCallback(
@@ -521,10 +584,11 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       setChildProfiles(nextList);
       setChildProfile(created);
       setSelectedStageState(created.stageId);
+      enqueueSync('profile', created.id, 'upsert');
       await refreshSnapshot();
       return created;
     },
-    [childProfiles, refreshSnapshot],
+    [childProfiles, enqueueSync, refreshSnapshot],
   );
 
   const selectChildProfile = useCallback(
@@ -580,10 +644,21 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
 
   const deleteAccountAndData = useCallback(
     async (reason?: string): Promise<AccountDeletionResult> => {
+      if (familySync.householdCode && supabaseSyncConfig.enabled) {
+        try {
+          await supabaseSyncAdapter.deleteHousehold({
+            code: familySync.householdCode,
+            deviceId: familySync.deviceId,
+          });
+        } catch {
+          // Proceed with local deletion even if offline.
+        }
+      }
       const result = await accountLifecycleAdapter.deleteAccountAndData({
         reason,
         confirmedAtIso: new Date().toISOString(),
       });
+      const freshSession = createDefaultFamilySyncSession();
       setModeState(DEFAULT_APP_PREFERENCES.themeMode);
       setSelectedStageState(DEFAULT_APP_PREFERENCES.activeStageId);
       setOnboardingAccepted(false);
@@ -592,6 +667,9 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       setDailyLogs([]);
       setHealthState(EMPTY_HEALTH_LOG_STATE);
       setSyncQueue([]);
+      setFamilySync(freshSession);
+      setFamilySyncStatus(supabaseSyncConfig.enabled ? 'idle' : 'local_only');
+      setFamilySyncErrorMx(null);
       await refreshSnapshot();
       setLastDeletionResult(result);
       setStatusAnnouncement(
@@ -599,7 +677,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       );
       return result;
     },
-    [refreshSnapshot],
+    [familySync.deviceId, familySync.householdCode, refreshSnapshot],
   );
 
   const clearLastDeletionResult = useCallback(() => {
@@ -628,10 +706,11 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
         void savePersistedDailyLogs(next);
         return next;
       });
+      recordDeletedId(id);
       enqueueSync('daily_log', id, 'delete');
       setStatusAnnouncement('Registro eliminado.');
     },
-    [enqueueSync],
+    [enqueueSync, recordDeletedId],
   );
 
   const startFeedTimer = useCallback((side: 'breast_left' | 'breast_right') => {
@@ -719,100 +798,471 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     void savePersistedActiveSleepStartMs(null);
   }, []);
 
-  const addTemperatureLog = useCallback((entry: TemperatureLogEntry) => {
-    setHealthState((prev) => {
-      const next: HealthLogState = {
-        ...prev,
-        temperatures: [entry, ...prev.temperatures],
-      };
-      void savePersistedHealthState(next);
+  const addTemperatureLog = useCallback(
+    (entry: TemperatureLogEntry) => {
+      setHealthState((prev) => {
+        const next: HealthLogState = {
+          ...prev,
+          temperatures: [entry, ...prev.temperatures],
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      enqueueSync('health_log', entry.id, 'upsert');
+    },
+    [enqueueSync],
+  );
+
+  const deleteTemperatureLog = useCallback(
+    (id: string) => {
+      setHealthState((prev) => {
+        const next: HealthLogState = {
+          ...prev,
+          temperatures: prev.temperatures.filter((t) => t.id !== id),
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      recordDeletedId(id);
+      enqueueSync('health_log', id, 'delete');
+    },
+    [enqueueSync, recordDeletedId],
+  );
+
+  const addMedicationLog = useCallback(
+    (entry: MedicationLogEntry) => {
+      setHealthState((prev) => {
+        const next: HealthLogState = {
+          ...prev,
+          medications: [entry, ...prev.medications],
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      enqueueSync('health_log', entry.id, 'upsert');
+    },
+    [enqueueSync],
+  );
+
+  const deleteMedicationLog = useCallback(
+    (id: string) => {
+      setHealthState((prev) => {
+        const next: HealthLogState = {
+          ...prev,
+          medications: prev.medications.filter((m) => m.id !== id),
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      recordDeletedId(id);
+      enqueueSync('health_log', id, 'delete');
+    },
+    [enqueueSync, recordDeletedId],
+  );
+
+  const addGrowthLog = useCallback(
+    (entry: GrowthLogEntry) => {
+      setHealthState((prev) => {
+        const next: HealthLogState = {
+          ...prev,
+          growth: [entry, ...prev.growth],
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      enqueueSync('health_log', entry.id, 'upsert');
+    },
+    [enqueueSync],
+  );
+
+  const deleteGrowthLog = useCallback(
+    (id: string) => {
+      setHealthState((prev) => {
+        const next: HealthLogState = {
+          ...prev,
+          growth: prev.growth.filter((g) => g.id !== id),
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      recordDeletedId(id);
+      enqueueSync('health_log', id, 'delete');
+    },
+    [enqueueSync, recordDeletedId],
+  );
+
+  const toggleVaccineCompleted = useCallback(
+    (vaccineId: string) => {
+      setHealthState((prev) => {
+        const exists = prev.completedVaccineIds.includes(vaccineId);
+        const next: HealthLogState = {
+          ...prev,
+          completedVaccineIds: exists
+            ? prev.completedVaccineIds.filter((id) => id !== vaccineId)
+            : [...prev.completedVaccineIds, vaccineId],
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      enqueueSync('health_log', `vac-${vaccineId}`, 'upsert');
+    },
+    [enqueueSync],
+  );
+
+  const toggleMilestoneCompleted = useCallback(
+    (milestoneId: string) => {
+      setHealthState((prev) => {
+        const currentIds = prev.completedMilestoneIds ?? [];
+        const exists = currentIds.includes(milestoneId);
+        const next: HealthLogState = {
+          ...prev,
+          completedMilestoneIds: exists
+            ? currentIds.filter((id) => id !== milestoneId)
+            : [...currentIds, milestoneId],
+        };
+        void savePersistedHealthState(next);
+        return next;
+      });
+      enqueueSync('health_log', `ms-${milestoneId}`, 'upsert');
+    },
+    [enqueueSync],
+  );
+
+  const buildCurrentPayload = useCallback(
+    (): FamilyBackupPayloadV1 => ({
+      schemaVersion: 1,
+      exportedAtIso: new Date().toISOString(),
+      childProfiles,
+      activeChildId: childProfile?.id ?? null,
+      dailyLogs,
+      healthState,
+      deletedIds: familySync.deletedIds,
+    }),
+    [
+      childProfile?.id,
+      childProfiles,
+      dailyLogs,
+      familySync.deletedIds,
+      healthState,
+    ],
+  );
+
+  const applyMergedPayload = useCallback(
+    (merged: FamilyBackupPayloadV1) => {
+      const activeProfile =
+        (childProfile?.id
+          ? merged.childProfiles.find((p) => p.id === childProfile.id)
+          : undefined) ??
+        (merged.activeChildId
+          ? merged.childProfiles.find((p) => p.id === merged.activeChildId)
+          : undefined) ??
+        merged.childProfiles[0] ??
+        null;
+      setChildProfiles(merged.childProfiles);
+      setChildProfile(activeProfile);
+      if (activeProfile) {
+        setSelectedStageState(activeProfile.stageId);
+      }
+      setDailyLogs(merged.dailyLogs);
+      setHealthState(merged.healthState);
+      void savePersistedChildProfiles(merged.childProfiles, activeProfile);
+      void savePersistedDailyLogs(merged.dailyLogs);
+      void savePersistedHealthState(merged.healthState);
+      void refreshSnapshot();
+    },
+    [childProfile?.id, refreshSnapshot],
+  );
+
+  const setCaregiverName = useCallback((nameMx: string) => {
+    const trimmed = nameMx.trim() || 'Mamá';
+    setFamilySync((prev) => {
+      const next: FamilySyncSession = { ...prev, caregiverNameMx: trimmed };
+      void savePersistedFamilySync(next);
       return next;
     });
   }, []);
 
-  const deleteTemperatureLog = useCallback((id: string) => {
-    setHealthState((prev) => {
-      const next: HealthLogState = {
-        ...prev,
-        temperatures: prev.temperatures.filter((t) => t.id !== id),
-      };
-      void savePersistedHealthState(next);
-      return next;
-    });
-  }, []);
+  const syncInFlightRef = useRef(false);
 
-  const addMedicationLog = useCallback((entry: MedicationLogEntry) => {
-    setHealthState((prev) => {
-      const next: HealthLogState = {
-        ...prev,
-        medications: [entry, ...prev.medications],
+  const syncFamilyNow = useCallback(async (): Promise<{
+    readonly ok: boolean;
+    readonly messageMx: string;
+  }> => {
+    if (!familySync.householdCode) {
+      return { ok: false, messageMx: 'Primero crea o únete a un hogar familiar.' };
+    }
+    if (!supabaseSyncConfig.enabled) {
+      setFamilySyncStatus('local_only');
+      return {
+        ok: false,
+        messageMx:
+          'Sincronización en la nube no configurada en esta compilación. Tus datos siguen seguros en local.',
       };
-      void savePersistedHealthState(next);
-      return next;
-    });
-  }, []);
+    }
+    if (syncInFlightRef.current) {
+      return { ok: true, messageMx: 'Sincronización en curso…' };
+    }
+    syncInFlightRef.current = true;
+    setFamilySyncStatus('syncing');
+    setFamilySyncErrorMx(null);
+    try {
+      const localPayload = buildCurrentPayload();
+      const remote = await supabaseSyncAdapter.joinHousehold({
+        code: familySync.householdCode,
+        deviceId: familySync.deviceId,
+        caregiverNameMx: familySync.caregiverNameMx,
+      });
+      const merged = remote.payload
+        ? mergeFamilyPayloads(localPayload, remote.payload)
+        : localPayload;
+      const pushed = await supabaseSyncAdapter.pushHousehold({
+        code: familySync.householdCode,
+        deviceId: familySync.deviceId,
+        caregiverNameMx: familySync.caregiverNameMx,
+        payload: merged,
+      });
+      applyMergedPayload(merged);
+      const nowIso = pushed.updatedAtIso || new Date().toISOString();
+      setFamilySync((prev) => {
+        const next: FamilySyncSession = {
+          ...prev,
+          pingChannelId: pushed.pingChannelId || prev.pingChannelId,
+          members: pushed.members,
+          lastSyncedAtIso: nowIso,
+          deletedIds: merged.deletedIds ? [...merged.deletedIds] : prev.deletedIds,
+        };
+        void savePersistedFamilySync(next);
+        return next;
+      });
+      setSyncQueue([]);
+      void savePersistedSyncQueue([]);
+      setFamilySyncStatus('synced');
+      return { ok: true, messageMx: '✓ Familia sincronizada en la nube.' };
+    } catch (err) {
+      const msg =
+        err instanceof SupabaseSyncError
+          ? err.message
+          : 'No se pudo sincronizar ahora. Se reintentará al recuperar conexión.';
+      setFamilySyncStatus(
+        err instanceof SupabaseSyncError && err.code === 'network'
+          ? 'offline'
+          : 'error',
+      );
+      setFamilySyncErrorMx(msg);
+      return { ok: false, messageMx: msg };
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [
+    applyMergedPayload,
+    buildCurrentPayload,
+    familySync.caregiverNameMx,
+    familySync.deviceId,
+    familySync.householdCode,
+  ]);
 
-  const deleteMedicationLog = useCallback((id: string) => {
-    setHealthState((prev) => {
-      const next: HealthLogState = {
-        ...prev,
-        medications: prev.medications.filter((m) => m.id !== id),
+  const createFamilyHousehold = useCallback(async (): Promise<{
+    readonly ok: boolean;
+    readonly code?: string;
+    readonly messageMx: string;
+  }> => {
+    const code = generateHouseholdCode();
+    if (!supabaseSyncConfig.enabled) {
+      const next: FamilySyncSession = {
+        ...familySync,
+        householdCode: code,
+        pingChannelId: null,
       };
-      void savePersistedHealthState(next);
-      return next;
-    });
-  }, []);
+      setFamilySync(next);
+      void savePersistedFamilySync(next);
+      setFamilySyncStatus('local_only');
+      return {
+        ok: true,
+        code,
+        messageMx: `Código ${code} creado en modo local. Agrega las llaves de Supabase para sincronizar en la nube.`,
+      };
+    }
+    setFamilySyncStatus('syncing');
+    setFamilySyncErrorMx(null);
+    try {
+      const res = await supabaseSyncAdapter.createHousehold({
+        code,
+        deviceId: familySync.deviceId,
+        caregiverNameMx: familySync.caregiverNameMx,
+        payload: buildCurrentPayload(),
+      });
+      const next: FamilySyncSession = {
+        ...familySync,
+        householdCode: res.code,
+        pingChannelId: res.pingChannelId,
+        members: res.members,
+        lastSyncedAtIso: res.updatedAtIso,
+      };
+      setFamilySync(next);
+      await savePersistedFamilySync(next);
+      setSyncQueue([]);
+      await savePersistedSyncQueue([]);
+      setFamilySyncStatus('synced');
+      return {
+        ok: true,
+        code: res.code,
+        messageMx: `✓ Hogar creado (${res.code}). Compártelo con mamá, papá o cuidadores.`,
+      };
+    } catch (err) {
+      const msg =
+        err instanceof SupabaseSyncError
+          ? err.message
+          : 'No se pudo crear el hogar familiar.';
+      setFamilySyncStatus('error');
+      setFamilySyncErrorMx(msg);
+      return { ok: false, messageMx: msg };
+    }
+  }, [buildCurrentPayload, familySync]);
 
-  const addGrowthLog = useCallback((entry: GrowthLogEntry) => {
-    setHealthState((prev) => {
-      const next: HealthLogState = {
-        ...prev,
-        growth: [entry, ...prev.growth],
-      };
-      void savePersistedHealthState(next);
-      return next;
-    });
-  }, []);
+  const joinFamilyHousehold = useCallback(
+    async (
+      rawCode: string,
+    ): Promise<{ readonly ok: boolean; readonly messageMx: string }> => {
+      const code = normalizeHouseholdCode(rawCode);
+      if (!isValidHouseholdCode(code)) {
+        return {
+          ok: false,
+          messageMx: 'Escribe un código válido de 8 caracteres (ej. ABCD-2345).',
+        };
+      }
+      if (!supabaseSyncConfig.enabled) {
+        const next: FamilySyncSession = {
+          ...familySync,
+          householdCode: code,
+          pingChannelId: null,
+        };
+        setFamilySync(next);
+        await savePersistedFamilySync(next);
+        setFamilySyncStatus('local_only');
+        return {
+          ok: true,
+          messageMx: `Código ${code} guardado en modo local. Se sincronizará cuando la nube esté configurada.`,
+        };
+      }
+      setFamilySyncStatus('syncing');
+      setFamilySyncErrorMx(null);
+      try {
+        const remote = await supabaseSyncAdapter.joinHousehold({
+          code,
+          deviceId: familySync.deviceId,
+          caregiverNameMx: familySync.caregiverNameMx,
+        });
+        const localPayload = buildCurrentPayload();
+        const merged = remote.payload
+          ? mergeFamilyPayloads(localPayload, remote.payload)
+          : localPayload;
+        const pushed = await supabaseSyncAdapter.pushHousehold({
+          code: remote.code,
+          deviceId: familySync.deviceId,
+          caregiverNameMx: familySync.caregiverNameMx,
+          payload: merged,
+        });
+        applyMergedPayload(merged);
+        const next: FamilySyncSession = {
+          ...familySync,
+          householdCode: pushed.code,
+          pingChannelId: pushed.pingChannelId,
+          members: pushed.members,
+          lastSyncedAtIso: pushed.updatedAtIso,
+          deletedIds: merged.deletedIds
+            ? [...merged.deletedIds]
+            : familySync.deletedIds,
+        };
+        setFamilySync(next);
+        await savePersistedFamilySync(next);
+        setSyncQueue([]);
+        await savePersistedSyncQueue([]);
+        setFamilySyncStatus('synced');
+        return {
+          ok: true,
+          messageMx: `✓ Conectado al hogar ${pushed.code}. Datos fusionados en tiempo real.`,
+        };
+      } catch (err) {
+        const msg =
+          err instanceof SupabaseSyncError
+            ? err.message
+            : 'No se pudo unir al hogar familiar.';
+        setFamilySyncStatus('error');
+        setFamilySyncErrorMx(msg);
+        return { ok: false, messageMx: msg };
+      }
+    },
+    [applyMergedPayload, buildCurrentPayload, familySync],
+  );
 
-  const deleteGrowthLog = useCallback((id: string) => {
-    setHealthState((prev) => {
-      const next: HealthLogState = {
-        ...prev,
-        growth: prev.growth.filter((g) => g.id !== id),
-      };
-      void savePersistedHealthState(next);
-      return next;
-    });
-  }, []);
+  const leaveFamilyHousehold = useCallback(async () => {
+    const next: FamilySyncSession = {
+      ...familySync,
+      householdCode: null,
+      pingChannelId: null,
+      members: [],
+      lastSyncedAtIso: null,
+    };
+    setFamilySync(next);
+    await savePersistedFamilySync(next);
+    setFamilySyncStatus(supabaseSyncConfig.enabled ? 'idle' : 'local_only');
+    setFamilySyncErrorMx(null);
+  }, [familySync]);
 
-  const toggleVaccineCompleted = useCallback((vaccineId: string) => {
-    setHealthState((prev) => {
-      const exists = prev.completedVaccineIds.includes(vaccineId);
-      const next: HealthLogState = {
-        ...prev,
-        completedVaccineIds: exists
-          ? prev.completedVaccineIds.filter((id) => id !== vaccineId)
-          : [...prev.completedVaccineIds, vaccineId],
-      };
-      void savePersistedHealthState(next);
-      return next;
-    });
-  }, []);
+  // Debounced auto-push when local mutations happen while linked to a household
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !supabaseSyncConfig.enabled ||
+      !familySync.householdCode ||
+      syncQueue.length === 0
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void syncFamilyNow();
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [
+    hydrated,
+    familySync.householdCode,
+    syncQueue.length,
+    syncFamilyNow,
+  ]);
 
-  const toggleMilestoneCompleted = useCallback((milestoneId: string) => {
-    setHealthState((prev) => {
-      const currentIds = prev.completedMilestoneIds ?? [];
-      const exists = currentIds.includes(milestoneId);
-      const next: HealthLogState = {
-        ...prev,
-        completedMilestoneIds: exists
-          ? currentIds.filter((id) => id !== milestoneId)
-          : [...currentIds, milestoneId],
-      };
-      void savePersistedHealthState(next);
-      return next;
+  // Realtime WebSocket subscription + foreground pull
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !supabaseSyncConfig.enabled ||
+      !familySync.pingChannelId ||
+      !familySync.householdCode
+    ) {
+      return;
+    }
+    const unsubWs = supabaseSyncAdapter.subscribeToHouseholdPings({
+      pingChannelId: familySync.pingChannelId,
+      ownDeviceId: familySync.deviceId,
+      onRemoteUpdate: () => {
+        void syncFamilyNow();
+      },
     });
-  }, []);
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncFamilyNow();
+      }
+    });
+    return () => {
+      unsubWs();
+      appSub.remove();
+    };
+  }, [
+    hydrated,
+    familySync.pingChannelId,
+    familySync.householdCode,
+    familySync.deviceId,
+    syncFamilyNow,
+  ]);
 
   const exportFamilyBackup = useCallback(
     () =>
@@ -914,6 +1364,15 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       toggleVaccineCompleted,
       toggleMilestoneCompleted,
       pendingSyncCount: syncQueue.length,
+      familySync,
+      familySyncStatus,
+      familySyncErrorMx,
+      cloudSyncConfigured: supabaseSyncConfig.enabled,
+      setCaregiverName,
+      createFamilyHousehold,
+      joinFamilyHousehold,
+      syncFamilyNow,
+      leaveFamilyHousehold,
       exportFamilyBackup,
       importFamilyBackup,
       statusAnnouncement,
@@ -968,6 +1427,14 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       toggleVaccineCompleted,
       toggleMilestoneCompleted,
       syncQueue.length,
+      familySync,
+      familySyncStatus,
+      familySyncErrorMx,
+      setCaregiverName,
+      createFamilyHousehold,
+      joinFamilyHousehold,
+      syncFamilyNow,
+      leaveFamilyHousehold,
       exportFamilyBackup,
       importFamilyBackup,
       statusAnnouncement,

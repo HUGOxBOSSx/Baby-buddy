@@ -3,6 +3,7 @@ import {
   STAGE_SPECS,
   decodeFamilyBabyCode,
   encodeFamilyBabyCode,
+  isValidHouseholdCode,
 } from '@baby-buddy/core';
 import { useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
@@ -33,6 +34,15 @@ export default function ConfiguracionScreen() {
     themeSchedule,
     setThemeSchedule,
     pendingSyncCount,
+    familySync,
+    familySyncStatus,
+    familySyncErrorMx,
+    cloudSyncConfigured,
+    setCaregiverName,
+    createFamilyHousehold,
+    joinFamilyHousehold,
+    syncFamilyNow,
+    leaveFamilyHousehold,
     exportFamilyBackup,
     importFamilyBackup,
     adPreview,
@@ -67,7 +77,15 @@ export default function ConfiguracionScreen() {
   const handleLinkByIdOrCode = async () => {
     const raw = familyIdInput.trim();
     if (!raw) {
-      setFamilyMessage('Escribe el ID o código familiar del bebé.');
+      setFamilyMessage('Escribe un código familiar (ej. ABCD-2345) o código BBMX-1-...');
+      return;
+    }
+    if (isValidHouseholdCode(raw)) {
+      const res = await joinFamilyHousehold(raw);
+      if (res.ok) {
+        setFamilyIdInput('');
+      }
+      setFamilyMessage(res.messageMx);
       return;
     }
     const decoded = decodeFamilyBabyCode(raw);
@@ -75,15 +93,27 @@ export default function ConfiguracionScreen() {
       const added = await addChildProfile(decoded);
       setFamilyIdInput('');
       setFamilyMessage(
-        `✓ Perfil "${added.nicknameMx}" agregado. Listo para sincronización en tiempo real al conectar la nube.`,
+        `✓ Perfil "${added.nicknameMx}" agregado localmente.`,
       );
       return;
     }
-    setFamilyIdInput('');
     setFamilyMessage(
-      `✓ ID "${raw}" guardado para enlace familiar. La sincronización en tiempo real se activará al conectar la nube.`,
+      'Código no reconocido. Usa un código de hogar (8 letras/números) o un código BBMX-1-...',
     );
   };
+
+  const syncStatusLabelMx =
+    familySyncStatus === 'synced'
+      ? 'Sincronizado'
+      : familySyncStatus === 'syncing'
+        ? 'Sincronizando…'
+        : familySyncStatus === 'offline'
+          ? 'Sin conexión'
+          : familySyncStatus === 'error'
+            ? 'Error de sync'
+            : cloudSyncConfigured
+              ? 'Listo para nube'
+              : 'Solo local';
 
   return (
     <ScrollView
@@ -212,69 +242,210 @@ export default function ConfiguracionScreen() {
           borderColor: palette.borderInteractive,
         }}
       >
-        <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
-          Compartir y sincronización familiar
-        </Text>
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
+            Familia y sincronización
+          </Text>
+          <View
+            className="rounded-full border px-2.5 py-1"
+            style={{
+              backgroundColor: palette.brandSurface,
+              borderColor: palette.brandPrimary,
+            }}
+          >
+            <Text className="text-[11px] font-bold" style={{ color: palette.brandText }}>
+              {syncStatusLabelMx}
+            </Text>
+          </View>
+        </View>
         <Text className="text-xs" style={{ color: palette.textSecondary }}>
-          Comparte el ID o código de tu bebé o vincula uno existente (listo para
-          sincronización en tiempo real al conectar la nube).
+          Comparte un código único entre mamá, papá o cuidadores para sincronizar tomas, siestas y salud en tiempo real.
         </Text>
 
-        {childProfile && activeShareCode ? (
+        {/* Selector de cuidador */}
+        <View className="gap-1.5">
+          <Text className="text-xs font-semibold" style={{ color: palette.textPrimary }}>
+            Tu rol en este dispositivo
+          </Text>
+          <View className="flex-row gap-2">
+            {(['Mamá', 'Papá', 'Cuidador'] as const).map((role) => {
+              const selected = familySync.caregiverNameMx === role;
+              return (
+                <Pressable
+                  key={role}
+                  onPress={() => setCaregiverName(role)}
+                  className="flex-1 rounded-xl border px-3 py-2 items-center justify-center"
+                  style={{
+                    minHeight: MIN_TOUCH_TARGET_PX,
+                    backgroundColor: selected ? palette.brandPrimary : palette.bgElevated,
+                    borderColor: selected ? palette.brandPrimary : palette.borderInteractive,
+                  }}
+                >
+                  <Text
+                    className="text-xs font-bold"
+                    style={{
+                      color: selected ? palette.onBrandPrimary : palette.textPrimary,
+                    }}
+                  >
+                    {role}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {familySync.householdCode ? (
           <View
-            className="rounded-xl border p-3 gap-1.5"
-            style={{ backgroundColor: palette.bgElevated, borderColor: palette.borderInteractive }}
+            className="rounded-xl border p-3 gap-2.5"
+            style={{ backgroundColor: palette.bgElevated, borderColor: palette.brandPrimary }}
           >
-            <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
-              ID de {childProfile.nicknameMx}: {childProfile.id}
-            </Text>
-            <Text className="text-[11px]" style={{ color: palette.textSecondary }}>
-              Código: {activeShareCode}
-            </Text>
+            <View className="flex-row items-center justify-between">
+              <View>
+                <Text className="text-[11px]" style={{ color: palette.textSecondary }}>
+                  Código del hogar familiar
+                </Text>
+                <Text className="text-lg font-extrabold tracking-widest" style={{ color: palette.brandText }}>
+                  {familySync.householdCode}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  void Share.share({
+                    message: `Únete a nuestro hogar en Baby Buddy MX con el código: ${familySync.householdCode}`,
+                  });
+                }}
+                className="rounded-xl border px-3 py-2 justify-center"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.brandSurface,
+                  borderColor: palette.brandPrimary,
+                }}
+              >
+                <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                  Compartir código
+                </Text>
+              </Pressable>
+            </View>
+
+            {familySync.members.length > 0 ? (
+              <Text className="text-[11px]" style={{ color: palette.textSecondary }}>
+                Cuidadores conectados: {familySync.members.map((m) => m.caregiverNameMx).join(', ')}
+              </Text>
+            ) : null}
+
+            {familySync.lastSyncedAtIso ? (
+              <Text className="text-[11px]" style={{ color: palette.textMuted }}>
+                Última sincronización:{' '}
+                {new Date(familySync.lastSyncedAtIso).toLocaleTimeString('es-MX', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </Text>
+            ) : null}
+
+            <View className="flex-row gap-2">
+              <Pressable
+                onPress={() => {
+                  void syncFamilyNow().then((res) => setFamilyMessage(res.messageMx));
+                }}
+                className="flex-1 rounded-xl px-3 py-2 items-center justify-center"
+                style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
+              >
+                <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
+                  Sincronizar ahora
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  void leaveFamilyHousehold().then(() =>
+                    setFamilyMessage('Dispositivo desvinculado. Tus datos locales se conservan.'),
+                  );
+                }}
+                className="rounded-xl border px-3 py-2 items-center justify-center"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.bgCard,
+                  borderColor: palette.borderInteractive,
+                }}
+              >
+                <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
+                  Desvincular
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View className="gap-2.5">
             <Pressable
               onPress={() => {
-                void Share.share({
-                  message: `Código familiar Baby Buddy MX (${childProfile.nicknameMx}): ${activeShareCode}`,
-                });
+                void createFamilyHousehold().then((res) => setFamilyMessage(res.messageMx));
               }}
-              className="rounded-xl border px-3 py-2 items-center justify-center"
-              style={{
-                minHeight: 40,
-                backgroundColor: palette.brandSurface,
-                borderColor: palette.brandPrimary,
-              }}
+              className="rounded-xl px-4 py-2.5 items-center justify-center"
+              style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
             >
-              <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-                Compartir ID / código
+              <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
+                Crear hogar familiar
               </Text>
             </Pressable>
-          </View>
-        ) : null}
 
-        <View className="flex-row gap-2">
-          <TextInput
-            value={familyIdInput}
-            onChangeText={setFamilyIdInput}
-            placeholder="ID o código BBMX-1-..."
-            placeholderTextColor={palette.textMuted}
-            className="flex-1 rounded-xl border px-3 py-2 text-xs"
+            <View className="flex-row gap-2">
+              <TextInput
+                value={familyIdInput}
+                onChangeText={setFamilyIdInput}
+                placeholder="Código ABCD-2345 o BBMX-1-..."
+                placeholderTextColor={palette.textMuted}
+                autoCapitalize="characters"
+                className="flex-1 rounded-xl border px-3 py-2 text-xs"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.bgElevated,
+                  borderColor: palette.borderInteractive,
+                  color: palette.textPrimary,
+                }}
+              />
+              <Pressable
+                onPress={() => void handleLinkByIdOrCode()}
+                className="rounded-xl border px-4 py-2 justify-center"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.brandSurface,
+                  borderColor: palette.brandPrimary,
+                }}
+              >
+                <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                  Unirme
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+        {childProfile && activeShareCode ? (
+          <Pressable
+            onPress={() => {
+              void Share.share({
+                message: `Perfil offline Baby Buddy MX (${childProfile.nicknameMx}): ${activeShareCode}`,
+              });
+            }}
+            className="rounded-xl border px-3 py-2 items-center justify-center"
             style={{
-              minHeight: MIN_TOUCH_TARGET_PX,
+              minHeight: 40,
               backgroundColor: palette.bgElevated,
               borderColor: palette.borderInteractive,
-              color: palette.textPrimary,
             }}
-          />
-          <Pressable
-            onPress={() => void handleLinkByIdOrCode()}
-            className="rounded-xl px-4 py-2 justify-center"
-            style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
           >
-            <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
-              Vincular
+            <Text className="text-[11px] font-semibold" style={{ color: palette.textSecondary }}>
+              Compartir perfil offline ({childProfile.nicknameMx})
             </Text>
           </Pressable>
-        </View>
+        ) : null}
+
+        {familySyncErrorMx ? (
+          <Text className="text-xs font-semibold" style={{ color: palette.alertRedText }}>
+            {familySyncErrorMx}
+          </Text>
+        ) : null}
         {familyMessage ? (
           <Text className="text-xs font-semibold" style={{ color: palette.brandText }}>
             {familyMessage}

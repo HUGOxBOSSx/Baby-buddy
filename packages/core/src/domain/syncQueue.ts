@@ -24,6 +24,7 @@ export interface FamilyBackupPayloadV1 {
   readonly activeChildId: string | null;
   readonly dailyLogs: readonly DailyLogEntry[];
   readonly healthState: HealthLogState;
+  readonly deletedIds?: readonly string[];
 }
 
 export function enqueueSyncMutation(
@@ -177,6 +178,9 @@ export function parseFamilyBackupJson(
       typeof obj.healthState === 'object' && obj.healthState !== null
         ? parseHealthLogState(JSON.stringify(obj.healthState))
         : EMPTY_HEALTH_LOG_STATE;
+    const deletedIds = Array.isArray(obj.deletedIds)
+      ? obj.deletedIds.filter((id): id is string => typeof id === 'string')
+      : undefined;
 
     return {
       schemaVersion: 1,
@@ -185,6 +189,165 @@ export function parseFamilyBackupJson(
       activeChildId,
       dailyLogs,
       healthState,
+      ...(deletedIds && deletedIds.length > 0 ? { deletedIds } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function mergeFamilyPayloads(
+  local: FamilyBackupPayloadV1,
+  incoming: FamilyBackupPayloadV1,
+): FamilyBackupPayloadV1 {
+  const deletedSet = new Set<string>([
+    ...(local.deletedIds ?? []),
+    ...(incoming.deletedIds ?? []),
+  ]);
+
+  const mergedProfiles = mergeChildProfiles(
+    local.childProfiles,
+    incoming.childProfiles,
+  );
+  const mergedLogs = mergeDailyLogEntries(
+    local.dailyLogs,
+    incoming.dailyLogs,
+  ).filter((entry) => !deletedSet.has(entry.id));
+
+  const mergedHealthRaw = mergeHealthLogState(
+    local.healthState,
+    incoming.healthState,
+  );
+  const mergedHealth: HealthLogState = {
+    temperatures: mergedHealthRaw.temperatures.filter(
+      (t) => !deletedSet.has(t.id),
+    ),
+    medications: mergedHealthRaw.medications.filter(
+      (m) => !deletedSet.has(m.id),
+    ),
+    growth: mergedHealthRaw.growth.filter((g) => !deletedSet.has(g.id)),
+    completedVaccineIds: mergedHealthRaw.completedVaccineIds,
+    completedMilestoneIds: mergedHealthRaw.completedMilestoneIds,
+  };
+
+  const candidateActiveId = local.activeChildId ?? incoming.activeChildId;
+  const activeChildId =
+    candidateActiveId && mergedProfiles.some((p) => p.id === candidateActiveId)
+      ? candidateActiveId
+      : (mergedProfiles[0]?.id ?? null);
+
+  const mergedDeletedIds = Array.from(deletedSet).slice(-500);
+
+  return {
+    schemaVersion: 1,
+    exportedAtIso:
+      local.exportedAtIso > incoming.exportedAtIso
+        ? local.exportedAtIso
+        : incoming.exportedAtIso,
+    childProfiles: mergedProfiles,
+    activeChildId,
+    dailyLogs: mergedLogs,
+    healthState: mergedHealth,
+    deletedIds: mergedDeletedIds,
+  };
+}
+
+export interface FamilyMemberSummary {
+  readonly deviceId: string;
+  readonly caregiverNameMx: string;
+  readonly lastSeenAtIso: string;
+}
+
+export type FamilySyncStatus =
+  | 'local_only'
+  | 'idle'
+  | 'syncing'
+  | 'synced'
+  | 'offline'
+  | 'error';
+
+export interface FamilySyncSession {
+  readonly householdCode: string | null;
+  readonly pingChannelId: string | null;
+  readonly deviceId: string;
+  readonly caregiverNameMx: string;
+  readonly lastSyncedAtIso: string | null;
+  readonly members: readonly FamilyMemberSummary[];
+  readonly deletedIds: readonly string[];
+}
+
+const HOUSEHOLD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateHouseholdCode(): string {
+  let raw = '';
+  for (let i = 0; i < 8; i += 1) {
+    const idx = Math.floor(Math.random() * HOUSEHOLD_ALPHABET.length);
+    raw += HOUSEHOLD_ALPHABET[idx] ?? 'A';
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+}
+
+export function normalizeHouseholdCode(raw: string): string {
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (cleaned.length === 8) {
+    return `${cleaned.slice(0, 4)}-${cleaned.slice(4, 8)}`;
+  }
+  return raw.trim().toUpperCase();
+}
+
+export function isValidHouseholdCode(raw: string): boolean {
+  return /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(normalizeHouseholdCode(raw));
+}
+
+export function generateDeviceId(): string {
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `dev-${ts}-${rand}`;
+}
+
+export function parseFamilySyncSession(
+  raw: string | null,
+): FamilySyncSession | null {
+  if (!raw || raw.trim().length === 0) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.deviceId !== 'string' || obj.deviceId.trim().length === 0) {
+      return null;
+    }
+    const members: FamilyMemberSummary[] = Array.isArray(obj.members)
+      ? obj.members.filter(
+          (m): m is FamilyMemberSummary =>
+            typeof m === 'object' &&
+            m !== null &&
+            typeof (m as Record<string, unknown>).deviceId === 'string' &&
+            typeof (m as Record<string, unknown>).caregiverNameMx === 'string' &&
+            typeof (m as Record<string, unknown>).lastSeenAtIso === 'string',
+        )
+      : [];
+    const deletedIds = Array.isArray(obj.deletedIds)
+      ? obj.deletedIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    return {
+      householdCode:
+        typeof obj.householdCode === 'string' && obj.householdCode.trim().length > 0
+          ? normalizeHouseholdCode(obj.householdCode)
+          : null,
+      pingChannelId:
+        typeof obj.pingChannelId === 'string' && obj.pingChannelId.trim().length > 0
+          ? obj.pingChannelId
+          : null,
+      deviceId: obj.deviceId,
+      caregiverNameMx:
+        typeof obj.caregiverNameMx === 'string' &&
+        obj.caregiverNameMx.trim().length > 0
+          ? obj.caregiverNameMx.trim()
+          : 'Mamá',
+      lastSyncedAtIso:
+        typeof obj.lastSyncedAtIso === 'string' ? obj.lastSyncedAtIso : null,
+      members,
+      deletedIds,
     };
   } catch {
     return null;

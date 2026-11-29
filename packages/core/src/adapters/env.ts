@@ -35,3 +35,42 @@ export function loadOfflineEnvConfig(
     hasLiveCredentials: false,
   };
 }
+
+export interface SupabaseSyncConfig {
+  readonly enabled: boolean;
+  readonly url: string | null;
+  readonly anonKey: string | null;
+}
+
+export function loadSupabaseSyncConfig(
+  envSource: Record<string, string | undefined> = typeof process !==
+    'undefined' && process.env
+    ? process.env
+    : {},
+): SupabaseSyncConfig {
+  if (envSource.NEXT_PUBLIC_APP_MODE === 'offline') {
+    return { enabled: false, url: null, anonKey: null };
+  }
+  const rawUrl = (
+    envSource.NEXT_PUBLIC_SUPABASE_URL ??
+    envSource.EXPO_PUBLIC_SUPABASE_URL ??
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const rawKey = (
+    envSource.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+    envSource.EXPO_PUBLIC_SUPABASE_ANON_KEY ??
+    ''
+  ).trim();
+
+  if (rawUrl.length === 0 || rawKey.length === 0) {
+    return { enabled: false, url: null, anonKey: null };
+  }
+
+  return {
+    enabled: true,
+    url: rawUrl,
+    anonKey: rawKey,
+  };
+}

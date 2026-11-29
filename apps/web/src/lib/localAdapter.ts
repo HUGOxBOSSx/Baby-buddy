@@ -7,17 +7,26 @@ import {
   LOCAL_STORAGE_KEYS,
   LOCAL_STORAGE_PREFIX,
   LocalAccountLifecycleAdapter,
+  SupabaseCloudSyncAdapter,
+  SupabaseSyncError,
   createChildProfileSummary,
   enqueueSyncMutation,
   exportFamilyBackupJson,
+  generateDeviceId,
+  generateHouseholdCode,
   isStageId,
   isValidHour,
+  isValidHouseholdCode,
+  loadSupabaseSyncConfig,
   mergeChildProfiles,
   mergeDailyLogEntries,
+  mergeFamilyPayloads,
   mergeHealthLogState,
+  normalizeHouseholdCode,
   parseActiveFeedTimer,
   parseDailyLogEntries,
   parseFamilyBackupJson,
+  parseFamilySyncSession,
   parseHealthLogState,
   parseSyncQueue,
   resolveEffectiveThemeMode,
@@ -28,6 +37,9 @@ import {
   type ChildSex,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type FamilyBackupPayloadV1,
+  type FamilySyncSession,
+  type FamilySyncStatus,
   type GrowthLogEntry,
   type HealthLogState,
   type KeyValueStoragePort,
@@ -120,6 +132,26 @@ export const accountLifecycleAdapter = new LocalAccountLifecycleAdapter(
   browserStorage,
 );
 
+export const supabaseSyncConfig = loadSupabaseSyncConfig({
+  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  NEXT_PUBLIC_APP_MODE: process.env.NEXT_PUBLIC_APP_MODE,
+});
+
+export const supabaseSyncAdapter = new SupabaseCloudSyncAdapter(
+  supabaseSyncConfig,
+);
+
+const DEFAULT_SERVER_FAMILY_SYNC: FamilySyncSession = {
+  householdCode: null,
+  pingChannelId: null,
+  deviceId: 'web-ssr',
+  caregiverNameMx: 'Mamá',
+  lastSyncedAtIso: null,
+  members: [],
+  deletedIds: [],
+};
+
 export interface LocalAppSnapshot {
   readonly themeMode: ThemeMode;
   readonly themeSchedule: ThemeScheduleConfig;
@@ -132,6 +164,10 @@ export interface LocalAppSnapshot {
   readonly activeSleepStartMs: number | null;
   readonly healthState: HealthLogState;
   readonly pendingSyncCount: number;
+  readonly familySync: FamilySyncSession;
+  readonly familySyncStatus: FamilySyncStatus;
+  readonly familySyncErrorMx: string | null;
+  readonly cloudSyncConfigured: boolean;
   readonly snapshotSummary: StoredSnapshotSummary;
   readonly statusMessage: string;
   readonly lastDeletionResult: AccountDeletionResult | null;
@@ -149,6 +185,10 @@ export const SERVER_APP_SNAPSHOT: LocalAppSnapshot = {
   activeSleepStartMs: null,
   healthState: EMPTY_HEALTH_LOG_STATE,
   pendingSyncCount: 0,
+  familySync: DEFAULT_SERVER_FAMILY_SYNC,
+  familySyncStatus: supabaseSyncConfig.enabled ? 'idle' : 'local_only',
+  familySyncErrorMx: null,
+  cloudSyncConfigured: supabaseSyncConfig.enabled,
   snapshotSummary: {
     hasActiveProfile: false,
     onboardingAccepted: false,
@@ -163,6 +203,12 @@ const listeners = new Set<() => void>();
 let transientStatusMessage = '';
 let transientDeletionResult: AccountDeletionResult | null = null;
 let transientSleepStartMs: number | null = null;
+let transientFamilySyncStatus: FamilySyncStatus = supabaseSyncConfig.enabled
+  ? 'idle'
+  : 'local_only';
+let transientFamilySyncErrorMx: string | null = null;
+let webAutoPushTimer: ReturnType<typeof setTimeout> | null = null;
+let webSyncInFlight = false;
 let lastSnapshotSignature: string | null = null;
 let cachedSnapshot: LocalAppSnapshot = SERVER_APP_SNAPSHOT;
 
@@ -324,6 +370,9 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
   const rawSyncQueue = browserStorage.getItemSync(
     LOCAL_STORAGE_KEYS.syncQueue,
   );
+  const rawFamilySync = browserStorage.getItemSync(
+    LOCAL_STORAGE_KEYS.familySync,
+  );
   const ownedKeys = browserStorage
     .keysSync()
     .filter((k) => k.startsWith(LOCAL_STORAGE_PREFIX))
@@ -344,6 +393,9 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
     rawProfiles ?? '',
     rawActiveChildId ?? '',
     rawSyncQueue ?? '',
+    rawFamilySync ?? '',
+    transientFamilySyncStatus,
+    transientFamilySyncErrorMx ?? '',
     ownedKeys.join(','),
     transientStatusMessage,
     deletionSig,
@@ -396,6 +448,30 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
   const onboardingAccepted =
     rawOnboarding !== null && rawOnboarding.trim().length > 0;
 
+  let familySync = parseFamilySyncSession(rawFamilySync);
+  if (!familySync) {
+    familySync = {
+      householdCode: null,
+      pingChannelId: null,
+      deviceId: generateDeviceId(),
+      caregiverNameMx: 'Mamá',
+      lastSyncedAtIso: null,
+      members: [],
+      deletedIds: [],
+    };
+    browserStorage.setItemSync(
+      LOCAL_STORAGE_KEYS.familySync,
+      JSON.stringify(familySync),
+    );
+  }
+  const effectiveSyncStatus: FamilySyncStatus = !supabaseSyncConfig.enabled
+    ? 'local_only'
+    : transientFamilySyncStatus === 'local_only'
+      ? familySync.householdCode
+        ? 'synced'
+        : 'idle'
+      : transientFamilySyncStatus;
+
   cachedSnapshot = {
     themeMode,
     themeSchedule,
@@ -408,6 +484,10 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
     activeSleepStartMs: transientSleepStartMs,
     healthState: parseHealthLogState(rawHealthState),
     pendingSyncCount: parseSyncQueue(rawSyncQueue).length,
+    familySync,
+    familySyncStatus: effectiveSyncStatus,
+    familySyncErrorMx: transientFamilySyncErrorMx,
+    cloudSyncConfigured: supabaseSyncConfig.enabled,
     snapshotSummary: {
       hasActiveProfile: rawProfile !== null && rawProfile.trim().length > 0,
       onboardingAccepted,
@@ -455,6 +535,37 @@ export function setStoredThemeSchedule(schedule: ThemeScheduleConfig): void {
   notifyLocalStoreChange();
 }
 
+function saveFamilySyncSession(session: FamilySyncSession): void {
+  browserStorage.setItemSync(
+    LOCAL_STORAGE_KEYS.familySync,
+    JSON.stringify(session),
+  );
+}
+
+function recordDeletedSyncId(deletedId: string): void {
+  const snap = getLocalAppSnapshot();
+  const nextIds = Array.from(
+    new Set([...snap.familySync.deletedIds, deletedId]),
+  ).slice(-500);
+  saveFamilySyncSession({
+    ...snap.familySync,
+    deletedIds: nextIds,
+  });
+}
+
+function scheduleWebAutoPush(): void {
+  if (typeof window === 'undefined' || !supabaseSyncConfig.enabled) return;
+  const snap = getLocalAppSnapshot();
+  if (!snap.familySync.householdCode) return;
+  if (webAutoPushTimer !== null) {
+    clearTimeout(webAutoPushTimer);
+  }
+  webAutoPushTimer = setTimeout(() => {
+    webAutoPushTimer = null;
+    void syncStoredFamilyNow();
+  }, 1500);
+}
+
 function recordSyncMutation(
   entityType: 'profile' | 'daily_log' | 'health_log',
   entityId: string,
@@ -475,6 +586,10 @@ function recordSyncMutation(
     LOCAL_STORAGE_KEYS.syncQueue,
     JSON.stringify(nextQueue),
   );
+  if (operation === 'delete') {
+    recordDeletedSyncId(entityId);
+  }
+  scheduleWebAutoPush();
 }
 
 export function saveStoredChildProfile(
@@ -579,12 +694,27 @@ export async function seedStoredDemoData(): Promise<void> {
 export async function deleteStoredAccountAndData(
   reason?: string,
 ): Promise<AccountDeletionResult> {
+  const snap = getLocalAppSnapshot();
+  if (snap.familySync.householdCode && supabaseSyncConfig.enabled) {
+    try {
+      await supabaseSyncAdapter.deleteHousehold({
+        code: snap.familySync.householdCode,
+        deviceId: snap.familySync.deviceId,
+      });
+    } catch {
+      // Proceed with local deletion even if offline.
+    }
+  }
   const trimmedReason = reason?.trim();
   const result = await accountLifecycleAdapter.deleteAccountAndData({
     confirmedAtIso: new Date().toISOString(),
     reason: trimmedReason && trimmedReason.length > 0 ? trimmedReason : undefined,
   });
   transientDeletionResult = result;
+  transientFamilySyncStatus = supabaseSyncConfig.enabled
+    ? 'idle'
+    : 'local_only';
+  transientFamilySyncErrorMx = null;
   transientStatusMessage = `Datos locales eliminados (${result.deletedKeysCount} registros borrados).`;
   applyThemeToDocument('day', false);
   notifyLocalStoreChange();
@@ -717,6 +847,7 @@ export function addStoredTemperatureLog(entry: TemperatureLogEntry): void {
 
 export function deleteStoredTemperatureLog(id: string): void {
   const cur = getLocalAppSnapshot().healthState;
+  recordSyncMutation('health_log', id, 'delete');
   saveStoredHealthState(
     { ...cur, temperatures: cur.temperatures.filter((t) => t.id !== id) },
     'Temperatura eliminada.',
@@ -733,6 +864,7 @@ export function addStoredMedicationLog(entry: MedicationLogEntry): void {
 
 export function deleteStoredMedicationLog(id: string): void {
   const cur = getLocalAppSnapshot().healthState;
+  recordSyncMutation('health_log', id, 'delete');
   saveStoredHealthState(
     { ...cur, medications: cur.medications.filter((m) => m.id !== id) },
     'Medicamento eliminado.',
@@ -749,6 +881,7 @@ export function addStoredGrowthLog(entry: GrowthLogEntry): void {
 
 export function deleteStoredGrowthLog(id: string): void {
   const cur = getLocalAppSnapshot().healthState;
+  recordSyncMutation('health_log', id, 'delete');
   saveStoredHealthState(
     { ...cur, growth: cur.growth.filter((g) => g.id !== id) },
     'Registro de crecimiento eliminado.',
@@ -848,5 +981,311 @@ export function importStoredFamilyBackup(rawJson: string): {
   return {
     ok: true,
     messageMx: `✓ Respaldo fusionado: ${mergedProfiles.length} perfil(es) y ${mergedLogs.length} registros diarios.`,
+  };
+}
+
+function buildCurrentWebPayload(): FamilyBackupPayloadV1 {
+  const snap = getLocalAppSnapshot();
+  return {
+    schemaVersion: 1,
+    exportedAtIso: new Date().toISOString(),
+    childProfiles: snap.childProfiles,
+    activeChildId: snap.childProfile?.id ?? null,
+    dailyLogs: snap.dailyLogs,
+    healthState: snap.healthState,
+    deletedIds: snap.familySync.deletedIds,
+  };
+}
+
+function applyMergedWebPayload(merged: FamilyBackupPayloadV1): void {
+  const snap = getLocalAppSnapshot();
+  const activeProfile =
+    (snap.childProfile?.id
+      ? merged.childProfiles.find((p) => p.id === snap.childProfile?.id)
+      : undefined) ??
+    (merged.activeChildId
+      ? merged.childProfiles.find((p) => p.id === merged.activeChildId)
+      : undefined) ??
+    merged.childProfiles[0] ??
+    null;
+  browserStorage.setItemSync(
+    LOCAL_STORAGE_KEYS.childProfiles,
+    JSON.stringify(merged.childProfiles),
+  );
+  if (activeProfile) {
+    browserStorage.setItemSync(
+      LOCAL_STORAGE_KEYS.activeChildId,
+      activeProfile.id,
+    );
+    browserStorage.setItemSync(
+      LOCAL_STORAGE_KEYS.childProfile,
+      JSON.stringify(activeProfile),
+    );
+    browserStorage.setItemSync(
+      LOCAL_STORAGE_KEYS.activeStageId,
+      activeProfile.stageId,
+    );
+  }
+  browserStorage.setItemSync(
+    LOCAL_STORAGE_KEYS.dailyLogs,
+    JSON.stringify(merged.dailyLogs),
+  );
+  browserStorage.setItemSync(
+    LOCAL_STORAGE_KEYS.healthState,
+    JSON.stringify(merged.healthState),
+  );
+}
+
+export function setStoredCaregiverName(nameMx: string): void {
+  const snap = getLocalAppSnapshot();
+  saveFamilySyncSession({
+    ...snap.familySync,
+    caregiverNameMx: nameMx.trim() || 'Mamá',
+  });
+  notifyLocalStoreChange();
+}
+
+export async function syncStoredFamilyNow(): Promise<{
+  readonly ok: boolean;
+  readonly messageMx: string;
+}> {
+  const snap = getLocalAppSnapshot();
+  if (!snap.familySync.householdCode) {
+    return {
+      ok: false,
+      messageMx: 'Primero crea o únete a un hogar familiar.',
+    };
+  }
+  if (!supabaseSyncConfig.enabled) {
+    transientFamilySyncStatus = 'local_only';
+    notifyLocalStoreChange();
+    return {
+      ok: false,
+      messageMx:
+        'Sincronización en la nube no configurada en este entorno. Tus datos siguen seguros en local.',
+    };
+  }
+  if (webSyncInFlight) {
+    return { ok: true, messageMx: 'Sincronización en curso…' };
+  }
+  webSyncInFlight = true;
+  transientFamilySyncStatus = 'syncing';
+  transientFamilySyncErrorMx = null;
+  notifyLocalStoreChange();
+  try {
+    const localPayload = buildCurrentWebPayload();
+    const remote = await supabaseSyncAdapter.joinHousehold({
+      code: snap.familySync.householdCode,
+      deviceId: snap.familySync.deviceId,
+      caregiverNameMx: snap.familySync.caregiverNameMx,
+    });
+    const merged = remote.payload
+      ? mergeFamilyPayloads(localPayload, remote.payload)
+      : localPayload;
+    const pushed = await supabaseSyncAdapter.pushHousehold({
+      code: snap.familySync.householdCode,
+      deviceId: snap.familySync.deviceId,
+      caregiverNameMx: snap.familySync.caregiverNameMx,
+      payload: merged,
+    });
+    applyMergedWebPayload(merged);
+    saveFamilySyncSession({
+      ...snap.familySync,
+      pingChannelId: pushed.pingChannelId || snap.familySync.pingChannelId,
+      members: pushed.members,
+      lastSyncedAtIso: pushed.updatedAtIso || new Date().toISOString(),
+      deletedIds: merged.deletedIds
+        ? [...merged.deletedIds]
+        : snap.familySync.deletedIds,
+    });
+    browserStorage.setItemSync(LOCAL_STORAGE_KEYS.syncQueue, '[]');
+    transientFamilySyncStatus = 'synced';
+    notifyLocalStoreChange();
+    return { ok: true, messageMx: '✓ Familia sincronizada en la nube.' };
+  } catch (err) {
+    const msg =
+      err instanceof SupabaseSyncError
+        ? err.message
+        : 'No se pudo sincronizar ahora. Se reintentará al recuperar conexión.';
+    transientFamilySyncStatus =
+      err instanceof SupabaseSyncError && err.code === 'network'
+        ? 'offline'
+        : 'error';
+    transientFamilySyncErrorMx = msg;
+    notifyLocalStoreChange();
+    return { ok: false, messageMx: msg };
+  } finally {
+    webSyncInFlight = false;
+  }
+}
+
+export async function createStoredFamilyHousehold(): Promise<{
+  readonly ok: boolean;
+  readonly code?: string;
+  readonly messageMx: string;
+}> {
+  const snap = getLocalAppSnapshot();
+  const code = generateHouseholdCode();
+  if (!supabaseSyncConfig.enabled) {
+    saveFamilySyncSession({
+      ...snap.familySync,
+      householdCode: code,
+      pingChannelId: null,
+    });
+    transientFamilySyncStatus = 'local_only';
+    notifyLocalStoreChange();
+    return {
+      ok: true,
+      code,
+      messageMx: `Código ${code} creado en modo local. Agrega las llaves de Supabase para sincronizar en la nube.`,
+    };
+  }
+  transientFamilySyncStatus = 'syncing';
+  transientFamilySyncErrorMx = null;
+  notifyLocalStoreChange();
+  try {
+    const res = await supabaseSyncAdapter.createHousehold({
+      code,
+      deviceId: snap.familySync.deviceId,
+      caregiverNameMx: snap.familySync.caregiverNameMx,
+      payload: buildCurrentWebPayload(),
+    });
+    saveFamilySyncSession({
+      ...snap.familySync,
+      householdCode: res.code,
+      pingChannelId: res.pingChannelId,
+      members: res.members,
+      lastSyncedAtIso: res.updatedAtIso,
+    });
+    browserStorage.setItemSync(LOCAL_STORAGE_KEYS.syncQueue, '[]');
+    transientFamilySyncStatus = 'synced';
+    notifyLocalStoreChange();
+    return {
+      ok: true,
+      code: res.code,
+      messageMx: `✓ Hogar creado (${res.code}). Compártelo con mamá, papá o cuidadores.`,
+    };
+  } catch (err) {
+    const msg =
+      err instanceof SupabaseSyncError
+        ? err.message
+        : 'No se pudo crear el hogar familiar.';
+    transientFamilySyncStatus = 'error';
+    transientFamilySyncErrorMx = msg;
+    notifyLocalStoreChange();
+    return { ok: false, messageMx: msg };
+  }
+}
+
+export async function joinStoredFamilyHousehold(
+  rawCode: string,
+): Promise<{ readonly ok: boolean; readonly messageMx: string }> {
+  const code = normalizeHouseholdCode(rawCode);
+  if (!isValidHouseholdCode(code)) {
+    return {
+      ok: false,
+      messageMx: 'Escribe un código válido de 8 caracteres (ej. ABCD-2345).',
+    };
+  }
+  const snap = getLocalAppSnapshot();
+  if (!supabaseSyncConfig.enabled) {
+    saveFamilySyncSession({
+      ...snap.familySync,
+      householdCode: code,
+      pingChannelId: null,
+    });
+    transientFamilySyncStatus = 'local_only';
+    notifyLocalStoreChange();
+    return {
+      ok: true,
+      messageMx: `Código ${code} guardado en modo local. Se sincronizará cuando la nube esté configurada.`,
+    };
+  }
+  transientFamilySyncStatus = 'syncing';
+  transientFamilySyncErrorMx = null;
+  notifyLocalStoreChange();
+  try {
+    const remote = await supabaseSyncAdapter.joinHousehold({
+      code,
+      deviceId: snap.familySync.deviceId,
+      caregiverNameMx: snap.familySync.caregiverNameMx,
+    });
+    const localPayload = buildCurrentWebPayload();
+    const merged = remote.payload
+      ? mergeFamilyPayloads(localPayload, remote.payload)
+      : localPayload;
+    const pushed = await supabaseSyncAdapter.pushHousehold({
+      code: remote.code,
+      deviceId: snap.familySync.deviceId,
+      caregiverNameMx: snap.familySync.caregiverNameMx,
+      payload: merged,
+    });
+    applyMergedWebPayload(merged);
+    saveFamilySyncSession({
+      ...snap.familySync,
+      householdCode: pushed.code,
+      pingChannelId: pushed.pingChannelId,
+      members: pushed.members,
+      lastSyncedAtIso: pushed.updatedAtIso,
+      deletedIds: merged.deletedIds
+        ? [...merged.deletedIds]
+        : snap.familySync.deletedIds,
+    });
+    browserStorage.setItemSync(LOCAL_STORAGE_KEYS.syncQueue, '[]');
+    transientFamilySyncStatus = 'synced';
+    notifyLocalStoreChange();
+    return {
+      ok: true,
+      messageMx: `✓ Conectado al hogar ${pushed.code}. Datos fusionados en tiempo real.`,
+    };
+  } catch (err) {
+    const msg =
+      err instanceof SupabaseSyncError
+        ? err.message
+        : 'No se pudo unir al hogar familiar.';
+    transientFamilySyncStatus = 'error';
+    transientFamilySyncErrorMx = msg;
+    notifyLocalStoreChange();
+    return { ok: false, messageMx: msg };
+  }
+}
+
+export function leaveStoredFamilyHousehold(): void {
+  const snap = getLocalAppSnapshot();
+  saveFamilySyncSession({
+    ...snap.familySync,
+    householdCode: null,
+    pingChannelId: null,
+    members: [],
+    lastSyncedAtIso: null,
+  });
+  transientFamilySyncStatus = supabaseSyncConfig.enabled
+    ? 'idle'
+    : 'local_only';
+  transientFamilySyncErrorMx = null;
+  notifyLocalStoreChange();
+}
+
+export function subscribeWebFamilyRealtime(params: {
+  readonly pingChannelId: string;
+  readonly ownDeviceId: string;
+}): () => void {
+  if (!supabaseSyncConfig.enabled) return () => {};
+  const unsub = supabaseSyncAdapter.subscribeToHouseholdPings({
+    pingChannelId: params.pingChannelId,
+    ownDeviceId: params.ownDeviceId,
+    onRemoteUpdate: () => {
+      void syncStoredFamilyNow();
+    },
+  });
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      void syncStoredFamilyNow();
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibility);
+  return () => {
+    unsub();
+    document.removeEventListener('visibilitychange', handleVisibility);
   };
 }

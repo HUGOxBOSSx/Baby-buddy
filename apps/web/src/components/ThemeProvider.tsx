@@ -22,6 +22,8 @@ import {
   type ChildProfileSummary,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type FamilySyncSession,
+  type FamilySyncStatus,
   type GrowthLogEntry,
   type HealthLogState,
   type MedicationLogEntry,
@@ -54,6 +56,7 @@ import {
   applyThemeToDocument,
   cancelStoredActiveFeedTimer,
   cancelStoredSleepTimer,
+  createStoredFamilyHousehold,
   deleteStoredAccountAndData,
   deleteStoredDailyLogEntry,
   deleteStoredGrowthLog,
@@ -63,6 +66,8 @@ import {
   getLocalAppSnapshot,
   getServerAppSnapshot,
   importStoredFamilyBackup,
+  joinStoredFamilyHousehold,
+  leaveStoredFamilyHousehold,
   notifyLocalStoreChange,
   saveStoredActiveFeedTimer,
   saveStoredActiveSleepTimer,
@@ -70,11 +75,14 @@ import {
   seedStoredDemoData,
   selectStoredChildProfile,
   setStoredActiveStageId,
+  setStoredCaregiverName,
   setStoredThemeMode,
   setStoredThemeSchedule,
   startStoredFeedTimer,
   startStoredSleepTimer,
   subscribeLocalStore,
+  subscribeWebFamilyRealtime,
+  syncStoredFamilyNow,
   togglePauseStoredFeedTimer,
   toggleStoredMilestoneCompleted,
   toggleStoredThemeMode,
@@ -93,6 +101,25 @@ export interface AppStateContextValue {
   readonly activeSleepStartMs: number | null;
   readonly healthState: HealthLogState;
   readonly pendingSyncCount: number;
+  readonly familySync: FamilySyncSession;
+  readonly familySyncStatus: FamilySyncStatus;
+  readonly familySyncErrorMx: string | null;
+  readonly cloudSyncConfigured: boolean;
+  readonly setCaregiverName: (nameMx: string) => void;
+  readonly createFamilyHousehold: () => Promise<{
+    readonly ok: boolean;
+    readonly code?: string;
+    readonly messageMx: string;
+  }>;
+  readonly joinFamilyHousehold: (code: string) => Promise<{
+    readonly ok: boolean;
+    readonly messageMx: string;
+  }>;
+  readonly syncFamilyNow: () => Promise<{
+    readonly ok: boolean;
+    readonly messageMx: string;
+  }>;
+  readonly leaveFamilyHousehold: () => void;
   readonly snapshotSummary: StoredSnapshotSummary;
   readonly statusMessage: string;
   readonly lastDeletionResult: AccountDeletionResult | null;
@@ -383,6 +410,17 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     return () => window.clearInterval(timer);
   }, [snapshot.themeSchedule.mode]);
 
+  useEffect(() => {
+    if (!snapshot.familySync.pingChannelId) return;
+    return subscribeWebFamilyRealtime({
+      pingChannelId: snapshot.familySync.pingChannelId,
+      ownDeviceId: snapshot.familySync.deviceId,
+    });
+  }, [
+    snapshot.familySync.pingChannelId,
+    snapshot.familySync.deviceId,
+  ]);
+
   const value = useMemo<AppStateContextValue>(
     () => ({
       themeMode: snapshot.themeMode,
@@ -396,6 +434,15 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       activeSleepStartMs: snapshot.activeSleepStartMs,
       healthState: snapshot.healthState,
       pendingSyncCount: snapshot.pendingSyncCount,
+      familySync: snapshot.familySync,
+      familySyncStatus: snapshot.familySyncStatus,
+      familySyncErrorMx: snapshot.familySyncErrorMx,
+      cloudSyncConfigured: snapshot.cloudSyncConfigured,
+      setCaregiverName: setStoredCaregiverName,
+      createFamilyHousehold: createStoredFamilyHousehold,
+      joinFamilyHousehold: joinStoredFamilyHousehold,
+      syncFamilyNow: syncStoredFamilyNow,
+      leaveFamilyHousehold: leaveStoredFamilyHousehold,
       snapshotSummary: snapshot.snapshotSummary,
       statusMessage: snapshot.statusMessage,
       lastDeletionResult: snapshot.lastDeletionResult,

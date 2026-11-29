@@ -21,3 +21,4 @@ export * from './compliance/monetization';
 export * from './adapters/env';
 export * from './adapters/storage';
 export * from './adapters/services';
+export * from './adapters/supabaseSync';
