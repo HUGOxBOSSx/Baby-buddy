@@ -31,12 +31,10 @@ import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SelectedLayersPreview } from '../../components/ClothingGarmentVisual';
 import { GarmentTogGuideModal } from '../../components/GarmentTogGuideModal';
 import { GuideDisclaimerHeader } from '../../components/GuideDisclaimerHeader';
+import { MascotAvatar } from '../../components/MascotAvatar';
 import { StageSelector } from '../../components/StageSelector';
-import { StatusBadge } from '../../components/StatusBadge';
 import { getCurrentDeviceCoords } from '../../lib/location';
 import { useThemeContext } from '../../components/ThemeProvider';
-
-const TEMP_PRESETS = [0, 16, 21, 28, 38] as const;
 
 const HEALTH_OPTIONS: readonly {
   readonly id: BabyHealthStatus;
@@ -117,8 +115,7 @@ export default function RopaYClimaScreen() {
     void handleDetectWeather();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [environment, setEnvironment] =
-    useState<ClothingEnvironment>('cuarto');
+  const environment: ClothingEnvironment = 'cuarto';
   const [context, setContext] = useState<ClothingContextFlags>(
     DEFAULT_CLOTHING_CONTEXT,
   );
@@ -268,9 +265,6 @@ export default function RopaYClimaScreen() {
           weatherCondition: cond,
           isWindy: wind,
         }));
-        if (environment === 'exterior') {
-          setTempC(clamped);
-        }
       }
     } catch {
       // Keep manual weather state when offline.
@@ -279,22 +273,19 @@ export default function RopaYClimaScreen() {
     }
   };
 
-  const weatherSummaryText = detectingWeather
-    ? 'Buscando...'
-    : outdoorTempC !== undefined
-      ? `${weatherCity || 'Exterior'} · ${outdoorTempC} °C · ${
-          WEATHER_CONDITIONS.find((w) => w.id === context.weatherCondition)?.label ?? ''
-        }${context.isWindy ? ' · Viento' : ''}`
-      : 'Clima · Manual';
+  const weatherConditionLabel =
+    WEATHER_CONDITIONS.find((w) => w.id === context.weatherCondition)?.label ?? '';
 
   return (
     <ScrollView
       className="flex-1"
       style={{ backgroundColor: palette.bgPrimary }}
-      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 32 }}
+      contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 32 }}
     >
-      <View className="flex-row items-center justify-between gap-2">
-        <View className="gap-0.5 flex-shrink-0">
+      {/* Encabezado estándar con Baby Buddy */}
+      <View className="flex-row items-center gap-3">
+        <MascotAvatar variant="clima" size="md" />
+        <View className="flex-1 gap-0.5">
           <Text
             className="text-xl font-bold"
             style={{ color: palette.textPrimary }}
@@ -302,93 +293,80 @@ export default function RopaYClimaScreen() {
             Ropa y Clima
           </Text>
           <Text className="text-xs" style={{ color: palette.textSecondary }}>
-            Etapa: {STAGE_SPECS[effectiveStage].label}
+            Capas recomendadas según temperatura y etapa ({STAGE_SPECS[effectiveStage].label})
           </Text>
         </View>
-        <Pressable
-          onPress={() => void handleDetectWeather()}
-          disabled={detectingWeather}
-          className="flex-1 min-w-0 flex-row items-center justify-end gap-1.5 rounded-2xl border px-3 py-1.5"
-          style={{
-            minHeight: MIN_TOUCH_TARGET_PX,
-            backgroundColor: palette.bgElevated,
-            borderColor: palette.borderInteractive,
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Actualizar clima exterior"
-        >
-          <Text
-            numberOfLines={1}
-            className="flex-1 text-right text-xs font-semibold"
-            style={{ color: palette.textPrimary }}
-          >
-            {weatherSummaryText}
-          </Text>
-          <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-            ↻
-          </Text>
-        </Pressable>
       </View>
 
-      {childProfile ? null : <StageSelector />}
-
-      {/* 1. Temperatura y Entorno */}
+      {/* Recuadro de clima exterior en 2 filas */}
       <View
-        className="rounded-2xl border p-4 gap-3.5"
+        className="rounded-2xl border px-3.5 py-2.5 gap-1.5"
         style={{
           backgroundColor: palette.bgCard,
           borderColor: palette.borderInteractive,
         }}
       >
-        <View className="flex-row gap-2">
-          {(['cuarto', 'exterior'] as const).map((env) => {
-            const active = environment === env;
-            return (
-              <Pressable
-                key={env}
-                onPress={() => {
-                  setEnvironment(env);
-                  if (env === 'exterior' && outdoorTempC !== undefined) {
-                    setTempC(outdoorTempC);
-                  }
-                }}
-                className="flex-1 rounded-xl border px-3 py-2 items-center justify-center"
-                style={{
-                  minHeight: MIN_TOUCH_TARGET_PX,
-                  backgroundColor: active
-                    ? palette.brandPrimary
-                    : palette.bgElevated,
-                  borderColor: active
-                    ? palette.brandPrimary
-                    : palette.borderInteractive,
-                }}
-              >
-                <Text
-                  className="text-xs font-bold"
-                  style={{
-                    color: active ? palette.onBrandPrimary : palette.textPrimary,
-                  }}
-                >
-                  {env === 'cuarto' ? 'Cuarto' : 'Exterior'}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            numberOfLines={1}
+            className="flex-1 text-xs font-bold"
+            style={{ color: palette.textPrimary }}
+          >
+            {weatherCity ? `📍 ${weatherCity}` : '📍 Clima exterior'}
+          </Text>
+          <Pressable
+            onPress={() => void handleDetectWeather()}
+            disabled={detectingWeather}
+            className="rounded-lg border px-2.5 py-1 justify-center"
+            style={{
+              minHeight: 32,
+              backgroundColor: palette.bgElevated,
+              borderColor: palette.borderInteractive,
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Actualizar clima exterior"
+          >
+            <Text className="text-[11px] font-bold" style={{ color: palette.brandText }}>
+              {detectingWeather ? 'Buscando…' : '↻ Actualizar'}
+            </Text>
+          </Pressable>
         </View>
+        <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
+          {detectingWeather
+            ? 'Consultando temperatura exterior…'
+            : outdoorTempC !== undefined
+              ? `${outdoorTempC} °C · ${weatherConditionLabel}${context.isWindy ? ' · Con viento' : ''}`
+              : 'Sin lectura automática — ajusta la temperatura abajo'}
+        </Text>
+      </View>
+
+      {childProfile ? null : <StageSelector />}
+
+      {/* 1. Temperatura interior */}
+      <View
+        className="rounded-2xl border px-4 py-3 gap-2.5"
+        style={{
+          backgroundColor: palette.bgCard,
+          borderColor: palette.borderInteractive,
+        }}
+      >
+        <Text className="text-xs font-bold uppercase" style={{ color: palette.textSecondary }}>
+          Temperatura interior
+        </Text>
 
         <View className="flex-row items-center justify-between gap-2">
           <Pressable
             onPress={() =>
               setTempC((t) => Math.max(CLOTHING_MIN_TEMP_C, t - 1))
             }
-            className="rounded-xl border px-4 py-2 justify-center"
+            className="rounded-xl border px-4 py-1.5 justify-center"
             style={{
-              minHeight: MIN_TOUCH_TARGET_PX,
+              minHeight: 42,
               backgroundColor: palette.bgElevated,
               borderColor: palette.borderInteractive,
             }}
           >
-            <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
+            <Text className="text-sm font-bold" style={{ color: palette.textPrimary }}>
               −1 °C
             </Text>
           </Pressable>
@@ -399,108 +377,214 @@ export default function RopaYClimaScreen() {
             onPress={() =>
               setTempC((t) => Math.min(CLOTHING_MAX_TEMP_C, t + 1))
             }
-            className="rounded-xl border px-4 py-2 justify-center"
+            className="rounded-xl border px-4 py-1.5 justify-center"
             style={{
-              minHeight: MIN_TOUCH_TARGET_PX,
+              minHeight: 42,
               backgroundColor: palette.bgElevated,
               borderColor: palette.borderInteractive,
             }}
           >
-            <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
+            <Text className="text-sm font-bold" style={{ color: palette.textPrimary }}>
               +1 °C
             </Text>
           </Pressable>
         </View>
 
-        <View className="flex-row flex-wrap justify-center gap-2">
-          {TEMP_PRESETS.map((preset) => (
-            <Pressable
-              key={preset}
-              onPress={() => setTempC(preset)}
-              className="rounded-xl border px-3 py-2 justify-center"
-              style={{
-                minHeight: MIN_TOUCH_TARGET_PX,
-                backgroundColor:
-                  tempC === preset ? palette.brandSurface : palette.bgElevated,
-                borderColor:
-                  tempC === preset
-                    ? palette.brandPrimary
-                    : palette.borderInteractive,
-              }}
-            >
-              <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
-                {preset} °C
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <Pressable
+          onPress={() => toggleFlag('coldWalls')}
+          className="rounded-xl border px-3.5 py-2 gap-1"
+          style={{
+            minHeight: MIN_TOUCH_TARGET_PX,
+            backgroundColor: context.coldWalls
+              ? palette.brandSurface
+              : palette.bgElevated,
+            borderColor: context.coldWalls
+              ? palette.brandPrimary
+              : palette.borderInteractive,
+          }}
+        >
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className="text-xs font-bold flex-1" style={{ color: palette.textPrimary }}>
+              Pared que da a la calle o ventana
+            </Text>
+            <Text className="text-[11px] font-bold" style={{ color: palette.brandText }}>
+              {context.coldWalls ? 'Activo' : 'Desactivado'}
+            </Text>
+          </View>
+          {context.coldWalls ? (
+            <Text className="text-[11px] font-semibold" style={{ color: palette.brandText }}>
+              {rec.wallEffectLabelMx}
+            </Text>
+          ) : null}
+        </Pressable>
+      </View>
 
-        {environment === 'cuarto' ? (
-          <View className="gap-2">
-            <Pressable
-              onPress={() => toggleFlag('coldWalls')}
-              className="rounded-xl border px-4 py-2 flex-row items-center justify-between gap-2"
-              style={{
-                minHeight: MIN_TOUCH_TARGET_PX,
-                backgroundColor: context.coldWalls
-                  ? palette.brandSurface
-                  : palette.bgElevated,
-                borderColor: context.coldWalls
-                  ? palette.brandPrimary
-                  : palette.borderInteractive,
-              }}
-            >
-              <Text className="text-xs font-bold flex-1" style={{ color: palette.textPrimary }}>
-                Pared que da a la calle o ventana
-              </Text>
-              <Text className="text-xs font-bold text-right flex-shrink" style={{ color: palette.brandText }}>
-                {context.coldWalls ? rec.wallEffectLabelMx : 'Desactivado'}
-              </Text>
-            </Pressable>
+      {/* 2. Justo debajo: Temperatura efectiva, Abrigo actual y Confort térmico */}
+      <View
+        className="rounded-2xl border px-3.5 py-3 gap-2.5"
+        style={{
+          backgroundColor: palette.bgCard,
+          borderColor: palette.borderInteractive,
+        }}
+      >
+        <View className="flex-row gap-2">
+          <View
+            className="flex-1 rounded-xl border px-3 py-2 gap-0.5"
+            style={{
+              backgroundColor: palette.bgElevated,
+              borderColor: palette.borderInteractive,
+            }}
+          >
+            <Text className="text-[10px] font-bold uppercase" style={{ color: palette.textMuted }}>
+              Temp. efectiva
+            </Text>
+            <Text className="text-lg font-bold" style={{ color: palette.textPrimary }}>
+              {rec.effectiveTempC} °C
+            </Text>
             {context.coldWalls ? (
-              <View className="flex-row flex-wrap items-center justify-between gap-2">
-                <Text className="text-xs font-semibold flex-1" style={{ color: palette.textSecondary }}>
-                  Temp. afuera: {outdoorTempC !== undefined ? `${outdoorTempC} °C` : 'Auto'}
-                </Text>
-                <View className="flex-row gap-2">
-                  <Pressable
-                    onPress={() =>
-                      setOutdoorTempC((v) =>
-                        Math.max(CLOTHING_MIN_TEMP_C, (v ?? tempC) - 1),
-                      )
-                    }
-                    className="rounded-xl border px-3 py-1.5 justify-center"
-                    style={{
-                      minHeight: MIN_TOUCH_TARGET_PX,
-                      backgroundColor: palette.bgElevated,
-                      borderColor: palette.borderInteractive,
-                    }}
-                  >
-                    <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
-                      −1 °C
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() =>
-                      setOutdoorTempC((v) =>
-                        Math.min(CLOTHING_MAX_TEMP_C, (v ?? tempC) + 1),
-                      )
-                    }
-                    className="rounded-xl border px-3 py-1.5 justify-center"
-                    style={{
-                      minHeight: MIN_TOUCH_TARGET_PX,
-                      backgroundColor: palette.bgElevated,
-                      borderColor: palette.borderInteractive,
-                    }}
-                  >
-                    <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
-                      +1 °C
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
+              <Text className="text-[10px]" style={{ color: palette.brandText }}>
+                {rec.wallEffectLabelMx}
+              </Text>
             ) : null}
           </View>
+
+          <View
+            className="flex-1 rounded-xl border px-3 py-2 gap-0.5"
+            style={{
+              backgroundColor: palette.bgElevated,
+              borderColor: palette.borderInteractive,
+            }}
+          >
+            <Text className="text-[10px] font-bold uppercase" style={{ color: palette.textMuted }}>
+              Abrigo actual
+            </Text>
+            <Text className="text-lg font-bold" style={{ color: palette.textPrimary }}>
+              {rec.currentTog === null ? 'Inseguro' : `${rec.currentTog} TOG`}
+            </Text>
+            <Text className="text-[10px] font-bold" style={{ color: palette.brandText }}>
+              Meta: {rec.recommendedTogRange.min}–{rec.recommendedTogRange.max}
+            </Text>
+          </View>
+        </View>
+
+        <Text className="text-xs font-bold uppercase" style={{ color: palette.textSecondary }}>
+          Confort térmico
+        </Text>
+
+        <View className="flex-row gap-1.5">
+          {[
+            { id: 'cold', label: 'Frío' },
+            { id: 'optimal', label: 'Óptimo' },
+            {
+              id: 'overheat',
+              label: rec.looseBlanketAlert ? 'Inseguro' : 'Calor',
+            },
+          ].map((seg) => {
+            const active =
+              rec.comfortZone === seg.id ||
+              (seg.id === 'overheat' && rec.comfortZone === 'unsafe_sleep');
+            return (
+              <View
+                key={seg.id}
+                className="flex-1 rounded-xl border py-1.5 items-center"
+                style={{
+                  backgroundColor: active
+                    ? seg.id === 'overheat'
+                      ? palette.alertRedSurface
+                      : palette.brandPrimary
+                    : palette.bgElevated,
+                  borderColor: active
+                    ? seg.id === 'overheat'
+                      ? palette.alertRed
+                      : palette.brandPrimary
+                    : palette.borderInteractive,
+                  opacity: active ? 1 : 0.55,
+                }}
+              >
+                <Text
+                  className="text-xs font-bold"
+                  style={{
+                    color: active
+                      ? seg.id === 'overheat'
+                        ? palette.alertRedText
+                        : palette.onBrandPrimary
+                      : palette.textMuted,
+                  }}
+                >
+                  {seg.label}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+
+        <View
+          className="rounded-xl border px-3 py-2 gap-0.5"
+          style={{
+            backgroundColor: rec.looseBlanketAlert
+              ? palette.alertRedSurface
+              : palette.bgElevated,
+            borderColor: rec.looseBlanketAlert
+              ? palette.alertRed
+              : palette.borderInteractive,
+          }}
+        >
+          <Text
+            className="text-xs font-bold"
+            style={{
+              color: rec.looseBlanketAlert
+                ? palette.alertRedText
+                : palette.textPrimary,
+            }}
+          >
+            {rec.looseBlanketAlert
+              ? 'Alerta de sueño inseguro (<12 meses)'
+              : rec.headlineMx}
+          </Text>
+          {rec.comfortZone !== 'optimal' || rec.looseBlanketAlert ? (
+            <Text className="text-[11px] leading-4" style={{ color: palette.textSecondary }}>
+              {rec.togDeltaMx}
+            </Text>
+          ) : null}
+        </View>
+
+        {rec.doNotDoMx.length > 0 ? (
+          <View
+            className="rounded-xl border p-2.5 gap-1"
+            style={{
+              backgroundColor: palette.alertRedSurface,
+              borderColor: palette.alertRed,
+            }}
+          >
+            <Text className="text-[11px] font-bold uppercase" style={{ color: palette.alertRedText }}>
+              Qué NO hacer
+            </Text>
+            {rec.doNotDoMx.map((item) => (
+              <Text key={item} className="text-[11px]" style={{ color: palette.textPrimary }}>
+                • {item}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {rec.emergency911Visible ? (
+          <Pressable
+            onPress={() => {
+              void Linking.openURL('tel:911');
+            }}
+            className="rounded-xl flex-row items-center justify-center gap-2 px-4 py-3"
+            style={{
+              minHeight: MIN_TOUCH_TARGET_PX,
+              backgroundColor: palette.alertRed,
+            }}
+          >
+            {iconsLoaded ? (
+              <Feather name="phone-call" size={18} color={palette.onAlertRedButton} />
+            ) : null}
+            <Text className="text-sm font-bold" style={{ color: palette.onAlertRedButton }}>
+              Llamar al 911 (Gratis)
+            </Text>
+          </Pressable>
         ) : null}
       </View>
 
@@ -1144,191 +1228,6 @@ export default function RopaYClimaScreen() {
               </View>
             </View>
           </View>
-        ) : null}
-      </View>
-
-      {/* 3. Justo debajo: Resumen / Hero Status Deck */}
-      <View
-        className="rounded-3xl border p-4 gap-4"
-        style={{
-          backgroundColor: palette.bgCard,
-          borderColor: palette.borderInteractive,
-        }}
-      >
-        <View className="flex-row gap-2">
-          <View
-            className="flex-1 rounded-2xl border p-3 gap-1"
-            style={{
-              backgroundColor: palette.bgElevated,
-              borderColor: palette.borderInteractive,
-            }}
-          >
-            <Text className="text-[11px] font-bold uppercase" style={{ color: palette.textMuted }}>
-              Temp. efectiva
-            </Text>
-            <Text className="text-xl font-bold" style={{ color: palette.textPrimary }}>
-              {rec.effectiveTempC} °C
-            </Text>
-            <Text className="text-[11px]" style={{ color: palette.textSecondary }}>
-              {rec.wallEffectLabelMx}
-            </Text>
-          </View>
-
-          <View
-            className="flex-1 rounded-2xl border p-3 gap-1"
-            style={{
-              backgroundColor: palette.bgElevated,
-              borderColor: palette.borderInteractive,
-            }}
-          >
-            <Text className="text-[11px] font-bold uppercase" style={{ color: palette.textMuted }}>
-              Abrigo actual
-            </Text>
-            <Text className="text-xl font-bold" style={{ color: palette.textPrimary }}>
-              {rec.currentTog === null ? 'Inseguro' : `${rec.currentTog} TOG`}
-            </Text>
-            <Text className="text-[11px] font-bold" style={{ color: palette.brandText }}>
-              Meta: {rec.recommendedTogRange.min}–{rec.recommendedTogRange.max}
-            </Text>
-          </View>
-        </View>
-
-        <View className="flex-row items-center justify-between flex-wrap gap-2">
-          <Text className="text-xs font-bold uppercase" style={{ color: palette.textSecondary }}>
-            Confort térmico
-          </Text>
-          <StatusBadge severity={rec.severity} />
-        </View>
-
-        <View className="flex-row gap-1.5">
-          {[
-            { id: 'cold', label: 'Frío' },
-            { id: 'optimal', label: 'Óptimo' },
-            {
-              id: 'overheat',
-              label: rec.looseBlanketAlert ? 'Inseguro' : 'Calor',
-            },
-          ].map((seg) => {
-            const active =
-              rec.comfortZone === seg.id ||
-              (seg.id === 'overheat' && rec.comfortZone === 'unsafe_sleep');
-            return (
-              <View
-                key={seg.id}
-                className="flex-1 rounded-xl border py-2 items-center"
-                style={{
-                  backgroundColor: active
-                    ? seg.id === 'overheat'
-                      ? palette.alertRedSurface
-                      : palette.brandPrimary
-                    : palette.bgElevated,
-                  borderColor: active
-                    ? seg.id === 'overheat'
-                      ? palette.alertRed
-                      : palette.brandPrimary
-                    : palette.borderInteractive,
-                  opacity: active ? 1 : 0.55,
-                }}
-              >
-                <Text
-                  className="text-xs font-bold"
-                  style={{
-                    color: active
-                      ? seg.id === 'overheat'
-                        ? palette.alertRedText
-                        : palette.onBrandPrimary
-                      : palette.textMuted,
-                  }}
-                >
-                  {seg.label}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-
-        <View
-          className="rounded-2xl border p-3 gap-1"
-          style={{
-            backgroundColor: rec.looseBlanketAlert
-              ? palette.alertRedSurface
-              : palette.bgElevated,
-            borderColor: rec.looseBlanketAlert
-              ? palette.alertRed
-              : palette.borderInteractive,
-          }}
-        >
-          <Text
-            className="text-sm font-bold"
-            style={{
-              color: rec.looseBlanketAlert
-                ? palette.alertRedText
-                : palette.textPrimary,
-            }}
-          >
-            {rec.looseBlanketAlert
-              ? 'Alerta de sueño inseguro (<12 meses)'
-              : rec.headlineMx}
-          </Text>
-          <Text className="text-xs leading-5" style={{ color: palette.textPrimary }}>
-            {rec.togDeltaMx}
-          </Text>
-        </View>
-
-        {rec.actionsMx.length > 0 ? (
-          <View className="gap-1">
-            <Text className="text-xs font-bold uppercase" style={{ color: palette.textPrimary }}>
-              Qué hacer
-            </Text>
-            {rec.actionsMx.map((action) => (
-              <Text key={action} className="text-xs leading-5" style={{ color: palette.textSecondary }}>
-                • {action}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-
-        {rec.doNotDoMx.length > 0 ? (
-          <View
-            className="rounded-xl border p-3 gap-1"
-            style={{
-              backgroundColor: palette.alertRedSurface,
-              borderColor: palette.alertRed,
-            }}
-          >
-            <Text className="text-xs font-bold uppercase" style={{ color: palette.alertRedText }}>
-              Qué NO hacer
-            </Text>
-            {rec.doNotDoMx.map((item) => (
-              <Text key={item} className="text-xs" style={{ color: palette.textPrimary }}>
-                • {item}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-
-        <Text className="text-xs font-semibold" style={{ color: palette.brandText }}>
-          {rec.touchCheckMx}
-        </Text>
-
-        {rec.emergency911Visible ? (
-          <Pressable
-            onPress={() => {
-              void Linking.openURL('tel:911');
-            }}
-            className="rounded-xl flex-row items-center justify-center gap-2 px-4 py-3"
-            style={{
-              minHeight: MIN_TOUCH_TARGET_PX,
-              backgroundColor: palette.alertRed,
-            }}
-          >
-            {iconsLoaded ? (
-              <Feather name="phone-call" size={18} color={palette.onAlertRedButton} />
-            ) : null}
-            <Text className="text-sm font-bold" style={{ color: palette.onAlertRedButton }}>
-              Llamar al 911 (Gratis)
-            </Text>
-          </Pressable>
         ) : null}
       </View>
 

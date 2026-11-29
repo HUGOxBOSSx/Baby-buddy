@@ -10,7 +10,6 @@ import {
   getRelatedGuideLinks,
   searchClinicalGuides,
 } from '@baby-buddy/content';
-import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
   Linking,
@@ -56,15 +55,12 @@ const TRIAGE_GROUP_ORDER: readonly TriageLevel[] = [
 ];
 
 export default function GuiasScreen() {
-  const router = useRouter();
-  const { palette, selectedStage, childProfile, childProfiles, selectChildProfile } =
-    useThemeContext();
+  const { palette, selectedStage, childProfile } = useThemeContext();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<ViewTab>('es_normal');
   const [subFilter, setSubFilter] = useState<SubFilter>('green_home');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [includeOtherAges, setIncludeOtherAges] = useState(false);
-  const [babyPickerOpen, setBabyPickerOpen] = useState(false);
   const [focusedSlug, setFocusedSlug] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
 
@@ -309,82 +305,11 @@ export default function GuiasScreen() {
               ¿Es normal?
             </Text>
             <Text className="text-xs" style={{ color: palette.textSecondary }}>
-              Guías por etapa, síntomas y emergencias 911
+              Tarjetas por etapa, síntomas y emergencias 911
             </Text>
           </View>
         </View>
-        {childProfiles.length > 1 ? (
-          <Pressable
-            onPress={() => setBabyPickerOpen((v) => !v)}
-            hitSlop={8}
-            className="rounded-full border px-3 py-1.5 flex-row items-center gap-1"
-            style={{
-              height: 36,
-              backgroundColor: palette.bgCard,
-              borderColor: palette.borderInteractive,
-            }}
-          >
-            <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-              {childProfile ? childProfile.nicknameMx : 'Bebés'} {babyPickerOpen ? '▲' : '▼'}
-            </Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() => router.push('/(tabs)/configuracion')}
-            hitSlop={8}
-            className="rounded-full border px-3 py-1.5 justify-center"
-            style={{
-              height: 36,
-              backgroundColor: palette.bgCard,
-              borderColor: palette.borderInteractive,
-            }}
-          >
-            <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-              {childProfile ? 'Cambiar bebé' : 'Configurar bebé'}
-            </Text>
-          </Pressable>
-        )}
       </View>
-
-      {babyPickerOpen && childProfiles.length > 1 ? (
-        <View
-          className="rounded-2xl border p-3 flex-row flex-wrap items-center justify-center gap-2"
-          style={{
-            backgroundColor: palette.bgCard,
-            borderColor: palette.borderInteractive,
-          }}
-        >
-          {childProfiles.map((p) => {
-            const active = childProfile?.id === p.id;
-            return (
-              <Pressable
-                key={p.id}
-                onPress={() => {
-                  void selectChildProfile(p.id);
-                  setBabyPickerOpen(false);
-                }}
-                className="rounded-full border px-3 py-1.5"
-                style={{
-                  backgroundColor: active ? palette.brandPrimary : palette.bgElevated,
-                  borderColor: active ? palette.brandPrimary : palette.borderInteractive,
-                }}
-              >
-                <Text
-                  className="text-xs font-bold"
-                  style={{ color: active ? palette.onBrandPrimary : palette.textPrimary }}
-                >
-                  {p.nicknameMx} ({STAGE_SPECS[p.stageId].shortLabel})
-                </Text>
-              </Pressable>
-            );
-          })}
-          <Pressable onPress={() => router.push('/(tabs)/configuracion')}>
-            <Text className="text-xs font-bold underline" style={{ color: palette.brandText }}>
-              Administrar
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
 
       {childProfile ? (
         <View className="gap-2">
@@ -654,7 +579,7 @@ export default function GuiasScreen() {
                   style={{ color: palette.textSecondary }}
                 >
                   {group.items.length}{' '}
-                  {group.items.length === 1 ? 'guía' : 'guías'}
+                  {group.items.length === 1 ? 'tarjeta' : 'tarjetas'}
                 </Text>
               </View>
               {group.items.map((guide) => (

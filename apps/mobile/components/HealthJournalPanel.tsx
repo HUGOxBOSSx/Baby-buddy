@@ -17,10 +17,15 @@ import {
   getMilestonesForStage,
 } from '@baby-buddy/content';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, Share, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { GrowthChartCard } from './GrowthChartCard';
 import { useThemeContext } from './ThemeProvider';
+
+const MONTHS_SHORT_MX = [
+  'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
+  'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic',
+] as const;
 
 type HealthSubTab = 'temperatura' | 'medicamentos' | 'vacunas' | 'crecimiento';
 
@@ -62,8 +67,30 @@ export function HealthJournalPanel() {
   const [heightInput, setHeightInput] = useState('');
   const [headCmInput, setHeadCmInput] = useState('');
   const [growthAgeMode, setGrowthAgeMode] = useState<'current' | 'past'>('current');
-  const [pastAgeValue, setPastAgeValue] = useState('14');
-  const [pastAgeUnit, setPastAgeUnit] = useState<'days' | 'weeks' | 'months'>('days');
+  const nowDate = new Date();
+  const [pastYear, setPastYear] = useState<number>(nowDate.getFullYear());
+  const [pastMonth, setPastMonth] = useState<number>(nowDate.getMonth() + 1);
+  const [pastDay, setPastDay] = useState<number>(nowDate.getDate());
+  const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashHealthFeedback = useCallback((msg: string) => {
+    setHealthFeedback(msg);
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = setTimeout(() => {
+      setHealthFeedback(null);
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   const ageMonths = childProfile ? childProfile.ageMonths : 2;
   const parsedTemp = Number.parseFloat(tempInput);
@@ -130,26 +157,30 @@ export function HealthJournalPanel() {
     const val = Number.parseFloat(tempInput);
     if (!Number.isFinite(val) || val < 33 || val > 43) return;
     const now = Date.now();
+    const rounded = Math.round(val * 10) / 10;
     addTemperatureLog({
       id: `temp-${now}`,
       timestampIso: new Date(now).toISOString(),
-      tempC: Math.round(val * 10) / 10,
+      tempC: rounded,
       noteMx: tempNote.trim() || undefined,
     });
     setTempNote('');
+    flashHealthFeedback(`✓ Temperatura (${rounded.toFixed(1)} °C) guardada`);
   };
 
   const handleAddMed = () => {
     if (!medName.trim() || !medDose.trim()) return;
     const now = Date.now();
+    const name = medName.trim();
     addMedicationLog({
       id: `med-${now}`,
       timestampIso: new Date(now).toISOString(),
-      nameMx: medName.trim(),
+      nameMx: name,
       doseNoteMx: medDose.trim(),
     });
     setMedName('');
     setMedDose('');
+    flashHealthFeedback(`✓ Medicamento (${name}) guardado`);
   };
 
   const handleAddGrowth = () => {
@@ -172,27 +203,18 @@ export function HealthJournalPanel() {
     let timestampIso = new Date(now).toISOString();
 
     if (growthAgeMode === 'past') {
-      const rawVal = Number.parseFloat(pastAgeValue);
-      if (!Number.isFinite(rawVal) || rawVal < 0) return;
-      const multiplier =
-        pastAgeUnit === 'days' ? 1 : pastAgeUnit === 'weeks' ? 7 : 30.4375;
-      ageAtEntryDays = Math.max(0, Math.min(2190, Math.round(rawVal * multiplier)));
-      const roundedVal = Math.round(rawVal);
-      const unitLabel =
-        pastAgeUnit === 'days'
-          ? roundedVal === 1
-            ? 'día'
-            : 'días'
-          : pastAgeUnit === 'weeks'
-            ? 'sem'
-            : roundedVal === 1
-              ? 'mes'
-              : 'meses';
-      ageLabelMx = `${roundedVal} ${unitLabel}`;
-      const entryMs = Number.isFinite(birthMs)
-        ? birthMs + ageAtEntryDays * 86_400_000
-        : now - Math.max(0, currentAgeDays - ageAtEntryDays) * 86_400_000;
-      timestampIso = new Date(entryMs).toISOString();
+      const daysInMonth = new Date(pastYear, pastMonth, 0).getDate();
+      const safeDay = Math.min(pastDay, daysInMonth);
+      const chosenMs = Date.UTC(pastYear, pastMonth - 1, safeDay, 12, 0, 0);
+      const safeEntryMs = Math.min(now, chosenMs);
+      timestampIso = new Date(safeEntryMs).toISOString();
+      ageAtEntryDays = Number.isFinite(birthMs)
+        ? Math.max(0, Math.round((safeEntryMs - birthMs) / 86_400_000))
+        : Math.max(
+            0,
+            currentAgeDays - Math.max(0, Math.round((now - safeEntryMs) / 86_400_000)),
+          );
+      ageLabelMx = formatGrowthAgeMx(ageAtEntryDays);
     }
 
     addGrowthLog({
@@ -209,6 +231,7 @@ export function HealthJournalPanel() {
     setWeightInput('');
     setHeightInput('');
     setHeadCmInput('');
+    flashHealthFeedback('✓ Medición de crecimiento guardada');
   };
 
   const latestTemp = healthState.temperatures[0];
@@ -227,36 +250,72 @@ export function HealthJournalPanel() {
           Bitácora de salud
         </Text>
 
-        <View className="flex-row flex-wrap justify-center gap-1.5">
-          {(
-            [
-              { id: 'temperatura', label: 'Temperatura' },
-              { id: 'medicamentos', label: 'Medicamentos' },
-              { id: 'vacunas', label: 'Vacunas' },
-              { id: 'crecimiento', label: 'Crecimiento' },
-            ] as const
-          ).map((t) => {
-            const active = subTab === t.id;
-            return (
-              <Pressable
-                key={t.id}
-                onPress={() => setSubTab(t.id)}
-                className="rounded-full border px-3 py-1 justify-center"
-                style={{
-                  minHeight: 34,
-                  backgroundColor: active ? palette.brandPrimary : palette.bgElevated,
-                  borderColor: active ? palette.brandPrimary : palette.borderInteractive,
-                }}
-              >
-                <Text
-                  className="text-xs font-bold"
-                  style={{ color: active ? palette.onBrandPrimary : palette.textPrimary }}
+        {healthFeedback ? (
+          <View
+            className="rounded-xl border-2 px-4 py-3"
+            style={{
+              backgroundColor: palette.brandSurface,
+              borderColor: palette.brandPrimary,
+            }}
+          >
+            <Text className="text-sm font-bold text-center" style={{ color: palette.brandText }}>
+              {healthFeedback}
+            </Text>
+          </View>
+        ) : null}
+
+        <View className="gap-1.5">
+          <View className="flex-row gap-1.5">
+            {(
+              [
+                { id: 'temperatura', label: 'Temperatura' },
+                { id: 'medicamentos', label: 'Medicamentos' },
+                { id: 'vacunas', label: 'Vacunas' },
+              ] as const
+            ).map((t) => {
+              const active = subTab === t.id;
+              return (
+                <Pressable
+                  key={t.id}
+                  onPress={() => setSubTab(t.id)}
+                  className="flex-1 rounded-full border py-1.5 items-center justify-center"
+                  style={{
+                    minHeight: 36,
+                    backgroundColor: active ? palette.brandPrimary : palette.bgElevated,
+                    borderColor: active ? palette.brandPrimary : palette.borderInteractive,
+                  }}
                 >
-                  {t.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    numberOfLines={1}
+                    className="text-xs font-bold"
+                    style={{ color: active ? palette.onBrandPrimary : palette.textPrimary }}
+                  >
+                    {t.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable
+            onPress={() => setSubTab('crecimiento')}
+            className="w-full rounded-full border py-1.5 items-center justify-center"
+            style={{
+              minHeight: 36,
+              backgroundColor:
+                subTab === 'crecimiento' ? palette.brandPrimary : palette.bgElevated,
+              borderColor:
+                subTab === 'crecimiento' ? palette.brandPrimary : palette.borderInteractive,
+            }}
+          >
+            <Text
+              className="text-xs font-bold"
+              style={{
+                color: subTab === 'crecimiento' ? palette.onBrandPrimary : palette.textPrimary,
+              }}
+            >
+              Crecimiento (Peso, Talla y Curvas OMS)
+            </Text>
+          </Pressable>
         </View>
 
         {subTab === 'temperatura' ? (
@@ -499,49 +558,94 @@ export function HealthJournalPanel() {
               </Pressable>
             </View>
             {growthAgeMode === 'past' ? (
-              <View className="flex-row items-center gap-1.5">
-                <TextInput
-                  value={pastAgeValue}
-                  onChangeText={setPastAgeValue}
-                  keyboardType="numeric"
-                  placeholder="Edad"
-                  placeholderTextColor={palette.textMuted}
-                  className="rounded-xl border px-3 py-1.5 w-16 text-sm"
-                  style={{
-                    minHeight: 40,
-                    backgroundColor: palette.bgElevated,
-                    borderColor: palette.borderInteractive,
-                    color: palette.textPrimary,
-                  }}
-                />
-                {(
-                  [
-                    { id: 'days', label: 'Días' },
-                    { id: 'weeks', label: 'Semanas' },
-                    { id: 'months', label: 'Meses' },
-                  ] as const
-                ).map((u) => {
-                  const active = pastAgeUnit === u.id;
-                  return (
-                    <Pressable
-                      key={u.id}
-                      onPress={() => setPastAgeUnit(u.id)}
-                      className="flex-1 rounded-xl border py-1.5 items-center justify-center"
-                      style={{
-                        minHeight: 40,
-                        backgroundColor: active ? palette.brandSurface : palette.bgElevated,
-                        borderColor: active ? palette.brandPrimary : palette.borderInteractive,
-                      }}
-                    >
-                      <Text
-                        className="text-[11px] font-bold"
-                        style={{ color: active ? palette.brandText : palette.textSecondary }}
+              <View
+                className="rounded-xl border p-2.5 gap-2"
+                style={{
+                  backgroundColor: palette.bgElevated,
+                  borderColor: palette.borderInteractive,
+                }}
+              >
+                <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                  Fecha elegida: {String(Math.min(pastDay, new Date(pastYear, pastMonth, 0).getDate())).padStart(2, '0')}{' '}
+                  {MONTHS_SHORT_MX[pastMonth - 1]} {pastYear}
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {Array.from(
+                    { length: new Date(pastYear, pastMonth, 0).getDate() },
+                    (_, i) => i + 1,
+                  ).map((d) => {
+                    const active = pastDay === d;
+                    return (
+                      <Pressable
+                        key={`d-${d}`}
+                        onPress={() => setPastDay(d)}
+                        className="rounded-lg border px-2.5 py-1 items-center justify-center"
+                        style={{
+                          minHeight: 34,
+                          minWidth: 34,
+                          backgroundColor: active ? palette.brandPrimary : palette.bgCard,
+                          borderColor: active ? palette.brandPrimary : palette.borderInteractive,
+                        }}
                       >
-                        {u.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                        <Text
+                          className="text-xs font-bold"
+                          style={{ color: active ? palette.onBrandPrimary : palette.textPrimary }}
+                        >
+                          {d}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {MONTHS_SHORT_MX.map((mLabel, idx) => {
+                    const mNum = idx + 1;
+                    const active = pastMonth === mNum;
+                    return (
+                      <Pressable
+                        key={mLabel}
+                        onPress={() => setPastMonth(mNum)}
+                        className="rounded-lg border px-2.5 py-1 items-center justify-center"
+                        style={{
+                          minHeight: 34,
+                          backgroundColor: active ? palette.brandPrimary : palette.bgCard,
+                          borderColor: active ? palette.brandPrimary : palette.borderInteractive,
+                        }}
+                      >
+                        <Text
+                          className="text-xs font-bold"
+                          style={{ color: active ? palette.onBrandPrimary : palette.textPrimary }}
+                        >
+                          {mLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {Array.from({ length: 7 }, (_, i) => nowDate.getFullYear() - i).map((yr) => {
+                    const active = pastYear === yr;
+                    return (
+                      <Pressable
+                        key={`y-${yr}`}
+                        onPress={() => setPastYear(yr)}
+                        className="rounded-lg border px-3 py-1 items-center justify-center"
+                        style={{
+                          minHeight: 34,
+                          backgroundColor: active ? palette.brandPrimary : palette.bgCard,
+                          borderColor: active ? palette.brandPrimary : palette.borderInteractive,
+                        }}
+                      >
+                        <Text
+                          className="text-xs font-bold"
+                          style={{ color: active ? palette.onBrandPrimary : palette.textPrimary }}
+                        >
+                          {yr}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
               </View>
             ) : null}
           </View>
@@ -731,28 +835,45 @@ export function HealthJournalPanel() {
         ) : null}
 
         <View
-          className="rounded-xl border p-3 gap-1"
+          className="rounded-xl border p-3 gap-1.5"
           style={{ backgroundColor: palette.bgElevated, borderColor: palette.borderInteractive }}
         >
-          <Text className="text-xs font-bold text-center" style={{ color: palette.textPrimary }}>
-            Hoy: {summaryToday.totalFeeds} tomas · Prom.: {summary3d.avgFeedsPerDay}/d (3d) · {summary7d.avgFeedsPerDay}/d (7d) · {summary30d.avgFeedsPerDay}/d (30d)
-          </Text>
-          <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
-            Eventos: {recentEvents.length}{' '}
-            {latestEvent && latestEventLabel
-              ? `(último: ${latestEventLabel})`
-              : '(sin eventos recientes)'}
-          </Text>
-          <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
-            Crecimiento:{' '}
-            {latestGrowth
-              ? `${latestGrowth.weightKg !== undefined ? `${latestGrowth.weightKg} kg` : '—'} · ${latestGrowth.heightCm !== undefined ? `${latestGrowth.heightCm} cm` : '—'}${latestGrowth.headCircumferenceCm !== undefined ? ` · Cabeza ${latestGrowth.headCircumferenceCm} cm` : ''}`
-              : 'Sin mediciones'}{' '}
-            · Temp.: {latestTemp ? `${latestTemp.tempC.toFixed(1)} °C` : '—'}
-          </Text>
-          <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
-            Vacunas MX: {healthState.completedVaccineIds.length}/{MX_VACCINE_CHECKLIST.length} · Meds: {healthState.medications.length} · Hitos: {doneMilestonesCount}/{stageMilestones.length}
-          </Text>
+          <View className="flex-row justify-between gap-2">
+            <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
+              Tomas (hoy / prom. 3d)
+            </Text>
+            <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+              {summaryToday.totalFeeds} hoy · {summary3d.avgFeedsPerDay}/d (3d) · {summary7d.avgFeedsPerDay}/d (7d)
+            </Text>
+          </View>
+          <View className="flex-row justify-between gap-2">
+            <Text className="text-xs" style={{ color: palette.textSecondary }}>
+              Sueño / Pañales (3d)
+            </Text>
+            <Text className="text-xs font-semibold" style={{ color: palette.textPrimary }}>
+              {summary3d.avgSleepMinPerDay}m/d · {summary3d.avgWetDiapersPerDay} pipí / {summary3d.avgDirtyDiapersPerDay} popó
+            </Text>
+          </View>
+          <View className="flex-row justify-between gap-2">
+            <Text className="text-xs" style={{ color: palette.textSecondary }}>
+              Crecimiento / Temp.
+            </Text>
+            <Text className="text-xs font-semibold" style={{ color: palette.textPrimary }}>
+              {latestGrowth
+                ? `${latestGrowth.weightKg !== undefined ? `${latestGrowth.weightKg} kg` : '—'} · ${latestGrowth.heightCm !== undefined ? `${latestGrowth.heightCm} cm` : '—'}`
+                : 'Sin mediciones'}{' '}
+              · {latestTemp ? `${latestTemp.tempC.toFixed(1)} °C` : '—'}
+            </Text>
+          </View>
+          <View className="flex-row justify-between gap-2">
+            <Text className="text-xs" style={{ color: palette.textSecondary }}>
+              Vacunas / Hitos / Eventos
+            </Text>
+            <Text className="text-xs font-semibold" style={{ color: palette.textPrimary }}>
+              {healthState.completedVaccineIds.length}/{MX_VACCINE_CHECKLIST.length} vac. · {doneMilestonesCount}/{stageMilestones.length} hitos · {recentEvents.length} ev.
+              {latestEvent && latestEventLabel ? ` (${latestEventLabel})` : ''}
+            </Text>
+          </View>
         </View>
 
         <Pressable

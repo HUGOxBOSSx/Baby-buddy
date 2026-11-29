@@ -142,11 +142,16 @@ if ($Upload) {
   if (-not $ghCmd) {
     throw 'No se encontró gh CLI para subir el release.'
   }
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
   & gh release view $ReleaseTag *> $null
-  if ($LASTEXITCODE -eq 0) {
+  $releaseExists = ($LASTEXITCODE -eq 0)
+  $ErrorActionPreference = $prevEap
+  if ($releaseExists) {
     & gh release upload $ReleaseTag $destPath --clobber
   } else {
-    & gh release create $ReleaseTag $destPath --title "Baby Buddy MX $ReleaseTag" --notes "Compilación local Android ($Architectures)"
+    $branch = (& git rev-parse --abbrev-ref HEAD).Trim()
+    & gh release create $ReleaseTag $destPath --target $branch --title "Baby Buddy MX $ReleaseTag" --notes "Compilación local Android ($Architectures)"
   }
   if ($LASTEXITCODE -ne 0) { throw 'Falló la subida a GitHub Releases.' }
   Write-Host "✓ APK publicado en GitHub Release $ReleaseTag" -ForegroundColor Green

@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { AccountDeletionSheet } from '../../components/AccountDeletionSheet';
 import { ChildProfileEditor } from '../../components/ChildProfileEditor';
+import { MascotAvatar } from '../../components/MascotAvatar';
 import { SimulatedAdBanner } from '../../components/SimulatedAdBanner';
 import { useThemeContext } from '../../components/ThemeProvider';
 import { isUnsupportedInCurrentExpoRuntime } from '../../lib/notifications';
@@ -121,13 +122,16 @@ export default function ConfiguracionScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 32 }}
     >
-      <View className="gap-0.5">
-        <Text className="text-xl font-bold" style={{ color: palette.textPrimary }}>
-          Configuraciones
-        </Text>
-        <Text className="text-xs" style={{ color: palette.textSecondary }}>
-          Bebés, modo nocturno, familia y datos
-        </Text>
+      <View className="flex-row items-center gap-3">
+        <MascotAvatar variant="config" size="md" />
+        <View className="flex-1 gap-0.5">
+          <Text className="text-xl font-bold" style={{ color: palette.textPrimary }}>
+            Configuraciones
+          </Text>
+          <Text className="text-xs" style={{ color: palette.textSecondary }}>
+            Bebés, modo nocturno, familia y datos
+          </Text>
+        </View>
       </View>
 
       {/* 1. Registro y perfiles del bebé */}

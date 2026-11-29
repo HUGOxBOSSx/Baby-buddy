@@ -7,13 +7,10 @@ import { useThemeContext } from '../../components/ThemeProvider';
 
 export default function HoyScreen() {
   const {
-    mode,
     palette,
     selectedStage,
     childProfile,
   } = useThemeContext();
-
-  const isNight = mode === 'night_3am';
 
   return (
     <View className="flex-1" style={{ backgroundColor: palette.bgPrimary }}>
@@ -28,16 +25,16 @@ export default function HoyScreen() {
           <MascotAvatar variant="home" size="md" />
           <View className="flex-1 gap-0.5">
             <Text
-              className="text-xs font-bold uppercase tracking-wide"
-              style={{ color: palette.brandText }}
-            >
-              {isNight ? 'Modo nocturno' : 'Modo Día'}
-            </Text>
-            <Text
               className="text-xl font-bold"
               style={{ color: palette.textPrimary }}
             >
               Registro diario
+            </Text>
+            <Text
+              className="text-xs"
+              style={{ color: palette.textSecondary }}
+            >
+              Tomas, pañales, siestas y eventos del día
             </Text>
           </View>
         </View>

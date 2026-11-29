@@ -1,13 +1,13 @@
 import { Image, View, type ImageSourcePropType } from 'react-native';
-import { useThemeContext } from './ThemeProvider';
 
-export type MascotVariant = 'home' | 'clima' | 'salud' | 'es_normal';
+export type MascotVariant = 'home' | 'clima' | 'salud' | 'es_normal' | 'config';
 
 const MASCOT_SOURCES: Record<MascotVariant, ImageSourcePropType> = {
   home: require('../assets/mascot/mascot-home.png') as ImageSourcePropType,
-  clima: require('../assets/mascot/mascot-clima.jpg') as ImageSourcePropType,
-  salud: require('../assets/mascot/mascot-salud.jpg') as ImageSourcePropType,
-  es_normal: require('../assets/mascot/mascot-es-normal.jpg') as ImageSourcePropType,
+  clima: require('../assets/mascot/mascot-clima.png') as ImageSourcePropType,
+  salud: require('../assets/mascot/mascot-salud.png') as ImageSourcePropType,
+  es_normal: require('../assets/mascot/mascot-es-normal.png') as ImageSourcePropType,
+  config: require('../assets/mascot/mascot-config.png') as ImageSourcePropType,
 };
 
 const SIZE_PX = {
@@ -22,22 +22,20 @@ export interface MascotAvatarProps {
 }
 
 export function MascotAvatar({ variant, size = 'md' }: MascotAvatarProps) {
-  const { palette } = useThemeContext();
   const dim = SIZE_PX[size];
 
   return (
     <View
-      className="overflow-hidden rounded-2xl border p-0.5 items-center justify-center"
+      className="items-center justify-center"
       style={{
         width: dim,
         height: dim,
-        backgroundColor: palette.bgElevated,
-        borderColor: palette.borderInteractive,
+        backgroundColor: 'transparent',
       }}
     >
       <Image
         source={MASCOT_SOURCES[variant]}
-        style={{ width: dim - 4, height: dim - 4 }}
+        style={{ width: dim, height: dim }}
         resizeMode="contain"
       />
     </View>

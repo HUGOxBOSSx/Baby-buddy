@@ -8,7 +8,6 @@ import {
   filterEntriesByDateRange,
   formatRetroOffsetLabelMx,
   formatTimerClock,
-  getWakeWindowGuidanceMx,
   resolveDateRangePreset,
   suggestNextNapWindowMx,
   summarizeDailyLog,
@@ -20,8 +19,17 @@ import {
 } from '@baby-buddy/core';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useThemeContext } from './ThemeProvider';
+
+const NAP_ALARM_OPTIONS_MIN = [30, 45, 60, 90, 120, 150, 180, 210, 240] as const;
+
+function formatNapDurationLabel(mins: number): string {
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m === 0 ? `${h} h` : `${h} h ${m} m`;
+}
 
 const OZ_PRESETS = [1, 2, 3, 4, 5, 6] as const;
 
@@ -86,6 +94,9 @@ export function DailyLogPanel() {
   const [retroOffsetMin, setRetroOffsetMin] = useState<number>(0);
   const [customRetroOpen, setCustomRetroOpen] = useState(false);
   const [sliderWidth, setSliderWidth] = useState(240);
+  const [showNapSchedulePicker, setShowNapSchedulePicker] = useState(false);
+  const [sleepAlarmId, setSleepAlarmId] = useState<string | null>(null);
+  const [sleepAlarmEndMs, setSleepAlarmEndMs] = useState<number | null>(null);
 
   const [rangePreset, setRangePreset] = useState<DateRangePreset>('today');
   const [customStart, setCustomStart] = useState<string>(() =>
@@ -103,6 +114,8 @@ export function DailyLogPanel() {
 
   const flashFeedback = useCallback(
     (section: 'feed' | 'diaper' | 'sleep' | 'event', message: string) => {
+      setRetroOffsetMin(0);
+      setCustomRetroOpen(false);
       setSaveFeedback({ section, message });
       if (feedbackTimerRef.current !== null) {
         clearTimeout(feedbackTimerRef.current);
@@ -112,6 +125,56 @@ export function DailyLogPanel() {
       }, 3500);
     },
     [],
+  );
+
+  const cancelScheduledNapAlarm = useCallback(async () => {
+    if (sleepAlarmId && Platform.OS !== 'web') {
+      try {
+        const Notifications = await import('expo-notifications');
+        await Notifications.cancelScheduledNotificationAsync(sleepAlarmId);
+      } catch {
+        // Ignore if notification already fired or unsupported.
+      }
+    }
+    setSleepAlarmId(null);
+    setSleepAlarmEndMs(null);
+  }, [sleepAlarmId]);
+
+  const handleScheduleNapWithAlarm = useCallback(
+    async (durationMin: number) => {
+      await cancelScheduledNapAlarm();
+      startSleepTimer(retroOffsetMin);
+      const endMs = Date.now() - retroOffsetMin * 60_000 + durationMin * 60_000;
+      const delaySec = Math.max(10, Math.round((endMs - Date.now()) / 1000));
+      setSleepAlarmEndMs(endMs);
+      setShowNapSchedulePicker(false);
+      setRetroOffsetMin(0);
+      setCustomRetroOpen(false);
+      if (Platform.OS !== 'web') {
+        try {
+          const Notifications = await import('expo-notifications');
+          const id = await Notifications.scheduleNotificationAsync({
+            content: {
+              title: '⏰ Alarma de siesta — Baby Buddy MX',
+              body: `Se cumplieron ${formatNapDurationLabel(durationMin)} de siesta.`,
+              sound: 'default',
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+              seconds: delaySec,
+            },
+          });
+          setSleepAlarmId(id);
+        } catch {
+          // Ignore scheduling errors in unsupported environments.
+        }
+      }
+      flashFeedback(
+        'sleep',
+        `✓ Siesta iniciada con alarma (${formatNapDurationLabel(durationMin)})`,
+      );
+    },
+    [cancelScheduledNapAlarm, flashFeedback, retroOffsetMin, startSleepTimer],
   );
 
   useEffect(() => {
@@ -233,18 +296,6 @@ export function DailyLogPanel() {
     setPendingDiaperKind(null);
   };
 
-  const handleSaveSleep = (durationSec: number) => {
-    const safeSec = Math.max(60, Math.round(durationSec));
-    const now = Date.now();
-    addDailyLogEntry({
-      id: `sleep-${now}`,
-      kind: 'sleep',
-      timestampIso: getEntryTimestampIso(now),
-      durationSec: safeSec,
-    });
-    flashFeedback('sleep', `✓ Siesta (${Math.round(safeSec / 60)} min) guardada`);
-  };
-
   const handleQuickEvent = (eventType: BabyEventKind, labelMx: string) => {
     const now = Date.now();
     addDailyLogEntry({
@@ -257,7 +308,6 @@ export function DailyLogPanel() {
   };
 
   const ageMonths = childProfile ? childProfile.ageMonths : 2;
-  const wakeGuidance = getWakeWindowGuidanceMx(ageMonths, summary.hoursSinceLastSleep);
   const napSuggestion = suggestNextNapWindowMx(
     ageMonths,
     summary.lastSleepIso,
@@ -318,9 +368,6 @@ export function DailyLogPanel() {
           </Text>
         </View>
       </View>
-      <Text className="text-xs px-1 text-center" style={{ color: palette.textSecondary }}>
-        {wakeGuidance}
-      </Text>
       <Text className="text-xs font-semibold px-1 text-center" style={{ color: palette.brandText }}>
         {napSuggestion}
       </Text>
@@ -398,17 +445,12 @@ export function DailyLogPanel() {
           Registro rápido
         </Text>
 
-        <View className="gap-2.5 pb-2 border-b" style={{ borderBottomColor: palette.borderInteractive }}>
-          <View className="flex-row flex-wrap items-center justify-center gap-1.5">
-            <Text className="text-xs font-bold" style={{ color: palette.textSecondary }}>
-              Hora:
-            </Text>
+        <View className="gap-2 pb-2 border-b" style={{ borderBottomColor: palette.borderInteractive }}>
+          <View className="flex-row items-center gap-1.5">
             {([
               { min: 0, label: 'Ahora' },
-              { min: 5, label: '−5m' },
-              { min: 10, label: '−10m' },
-              { min: 20, label: '−20m' },
-              { min: 30, label: '−30m' },
+              { min: 5, label: 'Hace 5m' },
+              { min: 15, label: 'Hace 15m' },
             ] as const).map((opt) => {
               const active = !customRetroOpen && retroOffsetMin === opt.min;
               return (
@@ -418,14 +460,15 @@ export function DailyLogPanel() {
                     setRetroOffsetMin(opt.min);
                     setCustomRetroOpen(false);
                   }}
-                  className="rounded-full border px-2.5 py-1"
+                  className="flex-1 rounded-full border py-1.5 items-center justify-center"
                   style={{
                     backgroundColor: active ? palette.brandPrimary : palette.bgElevated,
                     borderColor: active ? palette.brandPrimary : palette.borderInteractive,
                   }}
                 >
                   <Text
-                    className="text-xs font-bold"
+                    numberOfLines={1}
+                    className="text-[11px] font-bold"
                     style={{ color: active ? palette.onBrandPrimary : palette.textPrimary }}
                   >
                     {opt.label}
@@ -435,14 +478,15 @@ export function DailyLogPanel() {
             })}
             <Pressable
               onPress={() => setCustomRetroOpen((v) => !v)}
-              className="rounded-full border px-2.5 py-1"
+              className="flex-1 rounded-full border py-1.5 px-1.5 items-center justify-center"
               style={{
                 backgroundColor: customRetroOpen ? palette.brandPrimary : palette.bgElevated,
                 borderColor: customRetroOpen ? palette.brandPrimary : palette.borderInteractive,
               }}
             >
               <Text
-                className="text-xs font-bold"
+                numberOfLines={1}
+                className="text-[11px] font-bold"
                 style={{
                   color: customRetroOpen ? palette.onBrandPrimary : palette.brandText,
                 }}
@@ -463,7 +507,7 @@ export function DailyLogPanel() {
             >
               <View className="flex-row items-center justify-between">
                 <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
-                  Tiempo atrás (hasta 5 h):
+                  Tiempo atrás (hasta 3 h):
                 </Text>
                 <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
                   {formatRetroOffsetLabelMx(retroOffsetMin)}
@@ -475,11 +519,11 @@ export function DailyLogPanel() {
                 onMoveShouldSetResponder={() => true}
                 onResponderGrant={(e) => {
                   const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / sliderWidth));
-                  setRetroOffsetMin(Math.round(pct * 60) * 5);
+                  setRetroOffsetMin(Math.round(pct * 18) * 10);
                 }}
                 onResponderMove={(e) => {
                   const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / sliderWidth));
-                  setRetroOffsetMin(Math.round(pct * 60) * 5);
+                  setRetroOffsetMin(Math.round(pct * 18) * 10);
                 }}
                 className="h-9 justify-center"
               >
@@ -490,7 +534,7 @@ export function DailyLogPanel() {
                   <View
                     className="h-full rounded-full"
                     style={{
-                      width: `${Math.round((retroOffsetMin / 300) * 100)}%`,
+                      width: `${Math.round((retroOffsetMin / 180) * 100)}%`,
                       backgroundColor: palette.brandPrimary,
                     }}
                   />
@@ -498,21 +542,21 @@ export function DailyLogPanel() {
               </View>
               <View className="flex-row justify-between gap-2">
                 <Pressable
-                  onPress={() => setRetroOffsetMin((m) => Math.max(0, m - 15))}
+                  onPress={() => setRetroOffsetMin((m) => Math.max(0, m - 10))}
                   className="rounded-lg border px-3 py-1"
                   style={{ backgroundColor: palette.bgCard, borderColor: palette.borderInteractive }}
                 >
                   <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
-                    −15m
+                    −10m
                   </Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => setRetroOffsetMin((m) => Math.min(300, m + 15))}
+                  onPress={() => setRetroOffsetMin((m) => Math.min(180, m + 10))}
                   className="rounded-lg border px-3 py-1"
                   style={{ backgroundColor: palette.bgCard, borderColor: palette.borderInteractive }}
                 >
                   <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
-                    +15m
+                    +10m
                   </Text>
                 </Pressable>
               </View>
@@ -1106,9 +1150,20 @@ export function DailyLogPanel() {
             className="rounded-2xl border-2 p-3 gap-2"
             style={{ backgroundColor: palette.brandSurface, borderColor: palette.brandPrimary }}
           >
-            <Text className="text-xs font-bold uppercase" style={{ color: palette.brandText }}>
-              Siesta en curso
-            </Text>
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="text-xs font-bold uppercase" style={{ color: palette.brandText }}>
+                Siesta en curso
+              </Text>
+              {sleepAlarmEndMs ? (
+                <Text className="text-[11px] font-bold" style={{ color: palette.brandText }}>
+                  ⏰ Alarma{' '}
+                  {new Date(sleepAlarmEndMs).toLocaleTimeString('es-MX', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </Text>
+              ) : null}
+            </View>
             <Text className="text-2xl font-extrabold" style={{ color: palette.textPrimary }}>
               {formatTimerClock(sleepElapsedSec)}
             </Text>
@@ -1116,6 +1171,7 @@ export function DailyLogPanel() {
               <Pressable
                 onPress={() => {
                   const mins = Math.max(1, Math.round(sleepElapsedSec / 60));
+                  void cancelScheduledNapAlarm();
                   saveActiveSleepTimer();
                   flashFeedback('sleep', `✓ Siesta (${mins} min) guardada`);
                 }}
@@ -1127,7 +1183,10 @@ export function DailyLogPanel() {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={cancelSleepTimer}
+                onPress={() => {
+                  void cancelScheduledNapAlarm();
+                  cancelSleepTimer();
+                }}
                 className="rounded-xl border px-3 py-2 justify-center"
                 style={{
                   minHeight: MIN_TOUCH_TARGET_PX,
@@ -1142,36 +1201,82 @@ export function DailyLogPanel() {
             </View>
           </View>
         ) : (
-          <View className="flex-row flex-wrap justify-center gap-2">
-            <Pressable
-              onPress={() => startSleepTimer(retroOffsetMin)}
-              className="rounded-xl border-2 px-3 py-2 justify-center"
-              style={{
-                minHeight: MIN_TOUCH_TARGET_PX,
-                backgroundColor: palette.brandSurface,
-                borderColor: palette.brandPrimary,
-              }}
-            >
-              <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-                Iniciar siesta
-              </Text>
-            </Pressable>
-            {([30, 60, 90, 120] as const).map((mins) => (
+          <View className="gap-2">
+            <View className="flex-row gap-2">
               <Pressable
-                key={mins}
-                onPress={() => handleSaveSleep(mins * 60)}
-                className="rounded-xl border px-3 py-2 justify-center"
+                onPress={() => {
+                  setShowNapSchedulePicker(false);
+                  startSleepTimer(retroOffsetMin);
+                  setRetroOffsetMin(0);
+                  setCustomRetroOpen(false);
+                }}
+                className="flex-1 rounded-xl border-2 px-3 py-2 items-center justify-center"
                 style={{
                   minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.brandSurface,
+                  borderColor: palette.brandPrimary,
+                }}
+              >
+                <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                  Iniciar siesta
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setShowNapSchedulePicker((v) => !v)}
+                className="flex-1 rounded-xl border px-3 py-2 items-center justify-center"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: showNapSchedulePicker
+                    ? palette.brandPrimary
+                    : palette.bgElevated,
+                  borderColor: showNapSchedulePicker
+                    ? palette.brandPrimary
+                    : palette.borderInteractive,
+                }}
+              >
+                <Text
+                  className="text-xs font-bold"
+                  style={{
+                    color: showNapSchedulePicker
+                      ? palette.onBrandPrimary
+                      : palette.textPrimary,
+                  }}
+                >
+                  Programar siesta
+                </Text>
+              </Pressable>
+            </View>
+            {showNapSchedulePicker ? (
+              <View
+                className="rounded-xl border p-3 gap-2"
+                style={{
                   backgroundColor: palette.bgElevated,
                   borderColor: palette.borderInteractive,
                 }}
               >
-                <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
-                  {mins < 60 ? `${mins} min` : `${mins / 60} h`}
+                <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
+                  Elige duración para iniciar con alarma:
                 </Text>
-              </Pressable>
-            ))}
+                <View className="flex-row flex-wrap gap-1.5">
+                  {NAP_ALARM_OPTIONS_MIN.map((mins) => (
+                    <Pressable
+                      key={mins}
+                      onPress={() => void handleScheduleNapWithAlarm(mins)}
+                      className="rounded-xl border px-3 py-2 items-center justify-center"
+                      style={{
+                        minHeight: 40,
+                        backgroundColor: palette.bgCard,
+                        borderColor: palette.borderInteractive,
+                      }}
+                    >
+                      <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
+                        {formatNapDurationLabel(mins)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
           </View>
         )}
 
@@ -1322,94 +1427,94 @@ export function DailyLogPanel() {
           </View>
         ) : null}
 
-        <View className="flex-row flex-wrap gap-2">
+        <View className="flex-row flex-wrap justify-between gap-y-2">
           <View
-            className="flex-1 min-w-[140px] rounded-xl border p-3 gap-0.5"
+            className="w-[48.5%] rounded-xl border p-2.5 gap-0.5"
             style={{
               backgroundColor: palette.bgElevated,
               borderColor: palette.borderInteractive,
             }}
           >
-            <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
+            <Text className="text-[11px] text-center" style={{ color: palette.textSecondary }}>
               Tomas
             </Text>
-            <Text className="text-xl font-bold text-center" style={{ color: palette.textPrimary }}>
+            <Text className="text-lg font-bold text-center" style={{ color: palette.textPrimary }}>
               {summary.totalFeeds}
             </Text>
-            <Text className="text-xs font-semibold text-center" style={{ color: palette.brandText }}>
+            <Text className="text-[11px] font-semibold text-center" style={{ color: palette.brandText }}>
               Prom: {summary.avgFeedsPerDay} / día
             </Text>
           </View>
 
           <View
-            className="flex-1 min-w-[140px] rounded-xl border p-3 gap-0.5"
+            className="w-[48.5%] rounded-xl border p-2.5 gap-0.5"
             style={{
               backgroundColor: palette.bgElevated,
               borderColor: palette.borderInteractive,
             }}
           >
-            <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
+            <Text className="text-[11px] text-center" style={{ color: palette.textSecondary }}>
               Pecho / Biberón
             </Text>
             <Text className="text-sm font-bold text-center" style={{ color: palette.textPrimary }}>
-              {summary.totalBreastMin} min · {summary.totalBottleMl} ml
+              {summary.totalBreastMin}m · {summary.totalBottleMl}ml
             </Text>
-            <Text className="text-xs font-semibold text-center" style={{ color: palette.brandText }}>
-              {summary.avgBreastMinPerDay} m/d · {summary.avgBottleMlPerDay} ml/d
+            <Text className="text-[11px] font-semibold text-center" style={{ color: palette.brandText }}>
+              {summary.avgBreastMinPerDay}m/d · {summary.avgBottleMlPerDay}ml/d
             </Text>
           </View>
 
           <View
-            className="flex-1 min-w-[140px] rounded-xl border p-3 gap-0.5"
+            className="w-[48.5%] rounded-xl border p-2.5 gap-0.5"
             style={{
               backgroundColor: palette.bgElevated,
               borderColor: palette.borderInteractive,
             }}
           >
-            <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
+            <Text className="text-[11px] text-center" style={{ color: palette.textSecondary }}>
               Pipí / Popó
             </Text>
-            <Text className="text-xl font-bold text-center" style={{ color: palette.textPrimary }}>
+            <Text className="text-lg font-bold text-center" style={{ color: palette.textPrimary }}>
               {summary.wetDiapers} / {summary.dirtyDiapers}
             </Text>
-            <Text className="text-xs font-semibold text-center" style={{ color: palette.brandText }}>
+            <Text className="text-[11px] font-semibold text-center" style={{ color: palette.brandText }}>
               Prom: {summary.avgWetDiapersPerDay} / {summary.avgDirtyDiapersPerDay} d
             </Text>
           </View>
 
           <View
-            className="flex-1 min-w-[140px] rounded-xl border p-3 gap-0.5"
+            className="w-[48.5%] rounded-xl border p-2.5 gap-0.5"
             style={{
               backgroundColor: palette.bgElevated,
               borderColor: palette.borderInteractive,
             }}
           >
-            <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
+            <Text className="text-[11px] text-center" style={{ color: palette.textSecondary }}>
               Sueño / Siestas
             </Text>
-            <Text className="text-xl font-bold text-center" style={{ color: palette.textPrimary }}>
-              {summary.totalSleeps} ({summary.totalSleepMin} min)
+            <Text className="text-sm font-bold text-center" style={{ color: palette.textPrimary }}>
+              {summary.totalSleeps} ({summary.totalSleepMin}m)
             </Text>
-            <Text className="text-xs font-semibold text-center" style={{ color: palette.brandText }}>
-              Prom: {summary.avgSleepMinPerDay} min / día
+            <Text className="text-[11px] font-semibold text-center" style={{ color: palette.brandText }}>
+              Prom: {summary.avgSleepMinPerDay} min/d
             </Text>
           </View>
 
           {summary.totalPumpingMl > 0 || summary.solidsCount > 0 ? (
             <View
-              className="flex-1 min-w-[140px] rounded-xl border p-3 gap-0.5"
+              className="w-full rounded-xl border p-2.5 gap-0.5"
               style={{
                 backgroundColor: palette.bgElevated,
                 borderColor: palette.borderInteractive,
               }}
             >
-              <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
+              <Text className="text-[11px] text-center" style={{ color: palette.textSecondary }}>
                 Extracción / Sólidos
               </Text>
               <Text className="text-sm font-bold text-center" style={{ color: palette.textPrimary }}>
                 {summary.totalPumpingMl} ml · {summary.solidsCount} comidas
               </Text>
-              <Text className="text-xs font-semibold text-center" style={{ color: palette.brandText }}>
+              <Text className="text-[11px] font-semibold text-center" style={{ color: palette.brandText }}>
                 {summary.avgPumpingMlPerDay} ml/d · {summary.avgSolidsPerDay}/d
               </Text>
             </View>

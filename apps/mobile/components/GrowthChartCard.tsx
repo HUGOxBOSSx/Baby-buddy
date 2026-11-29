@@ -104,32 +104,32 @@ export function GrowthChartCard({
       </View>
 
       <View
-        className="rounded-xl border p-3 gap-2"
+        className="rounded-xl border p-2 gap-2"
         style={{ backgroundColor: palette.bgCard, borderColor: palette.borderInteractive }}
       >
-        <View className="flex-row items-stretch gap-1.5">
+        <View className="flex-row items-stretch gap-1">
           {/* Y-axis value labels */}
           <View
-            className="justify-between items-end pb-4 pr-1"
-            style={{ width: 38, height: 128 }}
+            className="justify-between items-end pb-4 pr-0.5"
+            style={{ width: 28, height: 132 }}
           >
             {[1, 0.67, 0.33, 0].map((frac) => {
               const tickVal = Math.round(minVal + (maxVal - minVal) * frac);
               return (
                 <Text
                   key={`y-lbl-${frac}`}
+                  numberOfLines={1}
                   className="text-[9px] font-semibold"
                   style={{ color: palette.textMuted }}
                 >
                   {tickVal}
-                  {metric === 'weight' ? 'kg' : 'cm'}
                 </Text>
               );
             })}
           </View>
 
           {/* Chart plot area with subtle gridlines */}
-          <View className="flex-1 h-32 relative">
+          <View className="flex-1 h-33 relative">
             {/* Horizontal gridlines */}
             <View
               className="absolute inset-x-0 top-0 bottom-4 pointer-events-none"

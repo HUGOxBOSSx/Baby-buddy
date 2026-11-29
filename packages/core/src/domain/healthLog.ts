@@ -62,11 +62,21 @@ export const MX_VACCINE_CHECKLIST: readonly VaccineChecklistItem[] = [
   { id: 'rota-4m', nameMx: 'Rotavirus (2.ª dosis)', ageLabelMx: '4 meses', ageMonths: 4 },
   { id: 'neumo-4m', nameMx: 'Neumocócica (2.ª dosis)', ageLabelMx: '4 meses', ageMonths: 4 },
   { id: 'hexa-6m', nameMx: 'Hexavalente (3.ª dosis)', ageLabelMx: '6 meses', ageMonths: 6 },
+  { id: 'influenza-6m', nameMx: 'Influenza estacional (1.ª dosis)', ageLabelMx: '6 meses', ageMonths: 6 },
+  { id: 'influenza-7m', nameMx: 'Influenza estacional (2.ª dosis)', ageLabelMx: '7 meses', ageMonths: 7 },
   { id: 'srp-12m', nameMx: 'SRP Triple viral (1.ª dosis)', ageLabelMx: '12 meses', ageMonths: 12 },
   { id: 'neumo-12m', nameMx: 'Neumocócica (refuerzo)', ageLabelMx: '12 meses', ageMonths: 12 },
-  { id: 'hexa-18m', nameMx: 'Hexavalente (4.ª dosis)', ageLabelMx: '18 meses', ageMonths: 18 },
+  { id: 'influenza-12m', nameMx: 'Influenza estacional (revacunación anual)', ageLabelMx: '12 meses', ageMonths: 12 },
+  { id: 'hepa-12m', nameMx: 'Hepatitis A (1.ª dosis)', ageLabelMx: '12 meses', ageMonths: 12 },
+  { id: 'varicela-12m', nameMx: 'Varicela (1.ª dosis — pediátrica)', ageLabelMx: '12 meses', ageMonths: 12 },
+  { id: 'hexa-18m', nameMx: 'Hexavalente (4.ª dosis / refuerzo)', ageLabelMx: '18 meses', ageMonths: 18 },
+  { id: 'srp-18m', nameMx: 'SRP Triple viral (2.ª dosis / refuerzo)', ageLabelMx: '18 meses', ageMonths: 18 },
+  { id: 'influenza-24m', nameMx: 'Influenza estacional (anual 2 años)', ageLabelMx: '2 años', ageMonths: 24 },
+  { id: 'influenza-36m', nameMx: 'Influenza estacional (anual 3 años)', ageLabelMx: '3 años', ageMonths: 36 },
   { id: 'dpt-4a', nameMx: 'DPT (refuerzo)', ageLabelMx: '4 años', ageMonths: 48 },
-  { id: 'srp-6a', nameMx: 'SRP Triple viral (2.ª dosis)', ageLabelMx: '6 años', ageMonths: 72 },
+  { id: 'influenza-48m', nameMx: 'Influenza estacional (anual 4 años)', ageLabelMx: '4 años', ageMonths: 48 },
+  { id: 'influenza-60m', nameMx: 'Influenza estacional (anual 5 años)', ageLabelMx: '5 años', ageMonths: 60 },
+  { id: 'srp-6a', nameMx: 'SRP Triple viral (refuerzo escolar)', ageLabelMx: '6 años', ageMonths: 72 },
 ] as const;
 
 export function evaluateTemperatureAlertMx(
@@ -201,6 +211,14 @@ export function buildPediatricianReportText(input: {
     .join(' · ');
 
   const completedMilestonesCount = (health.completedMilestoneIds ?? []).length;
+  const dueVaccines = profile
+    ? MX_VACCINE_CHECKLIST.filter((v) => v.ageMonths <= profile.ageMonths)
+    : MX_VACCINE_CHECKLIST;
+  const completedDueVaccines = dueVaccines.filter((v) =>
+    health.completedVaccineIds.includes(v.id),
+  );
+  const latestGrowth = health.growth[0];
+  const latestTemp = health.temperatures[0];
 
   const lines: string[] = [
     '=== REPORTE PARA PEDIATRA — BABY BUDDY MX ===',
@@ -208,6 +226,18 @@ export function buildPediatricianReportText(input: {
     profile
       ? `Bebé: ${profile.nicknameMx} · Edad: ${formatChildAgeCompactMx(profile)} (${profile.stageId})`
       : 'Bebé: Sin perfil guardado',
+    '',
+    '--- Resumen ejecutivo ---',
+    `• Promedio 3 días: ${dailySummary3d.avgFeedsPerDay} tomas/día · Sueño ${formatMinutesReadable(dailySummary3d.avgSleepMinPerDay)}/día · Pañales ${dailySummary3d.avgWetDiapersPerDay} pipí / ${dailySummary3d.avgDirtyDiapersPerDay} popó`,
+    latestGrowth
+      ? `• Último crecimiento (${latestGrowth.timestampIso.slice(0, 10)}): ${latestGrowth.weightKg !== undefined ? `${latestGrowth.weightKg} kg` : '—'} · ${latestGrowth.heightCm !== undefined ? `${latestGrowth.heightCm} cm` : '—'}${latestGrowth.headCircumferenceCm !== undefined ? ` · PC ${latestGrowth.headCircumferenceCm} cm` : ''}`
+      : '• Último crecimiento: Sin mediciones registradas',
+    latestTemp
+      ? `• Última temperatura: ${latestTemp.tempC.toFixed(1)} °C (${latestTemp.timestampIso.slice(0, 16).replace('T', ' ')})`
+      : '• Última temperatura: Sin registros recientes',
+    profile
+      ? `• Vacunas esperadas para su edad: ${completedDueVaccines.length} de ${dueVaccines.length} completadas`
+      : `• Vacunas Cartilla MX: ${health.completedVaccineIds.length} de ${MX_VACCINE_CHECKLIST.length} completadas`,
     ...(dailySummaryToday
       ? ['', ...formatSummaryBlock('--- Hoy (Registro diario) ---', dailySummaryToday)]
       : []),

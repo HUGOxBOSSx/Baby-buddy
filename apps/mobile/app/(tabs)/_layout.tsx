@@ -5,8 +5,8 @@ import {
   formatChildAgeCompactMx,
 } from '@baby-buddy/core';
 import { Tabs, useRouter } from 'expo-router';
-import { useEffect } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActiveTimerBanner } from '../../components/ActiveTimerBanner';
 import { MascotAvatar } from '../../components/MascotAvatar';
@@ -49,7 +49,7 @@ function HeaderModeToggle() {
         className="text-[11px] font-bold"
         style={{ color: palette.brandText }}
       >
-        {isNight ? 'Día' : 'Nocturno'}
+        {isNight ? 'Día' : 'Noche'}
       </Text>
     </Pressable>
   );
@@ -57,7 +57,14 @@ function HeaderModeToggle() {
 
 export default function TabsLayout() {
   const router = useRouter();
-  const { palette, iconsLoaded, childProfile } = useThemeContext();
+  const {
+    palette,
+    iconsLoaded,
+    childProfile,
+    childProfiles,
+    selectChildProfile,
+  } = useThemeContext();
+  const [babySwitcherOpen, setBabySwitcherOpen] = useState(false);
   const insets = useSafeAreaInsets();
 
   useEffect(() => {
@@ -140,9 +147,145 @@ export default function TabsLayout() {
                   </View>
                 </View>
               </Pressable>
-              <HeaderModeToggle />
+              <View className="flex-row items-center gap-1.5">
+                {childProfiles.length > 0 ? (
+                  <Pressable
+                    onPress={() => setBabySwitcherOpen(true)}
+                    hitSlop={6}
+                    className="flex-row items-center justify-center rounded-lg border px-2 py-1 gap-1"
+                    style={{
+                      height: 34,
+                      minWidth: MIN_TOUCH_TARGET_PX,
+                      backgroundColor: palette.bgElevated,
+                      borderColor: palette.borderInteractive,
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cambiar bebé activo"
+                  >
+                    {iconsLoaded ? (
+                      <Feather name="users" size={13} color={palette.brandText} />
+                    ) : null}
+                    <Text
+                      numberOfLines={1}
+                      className="text-[11px] font-bold"
+                      style={{ color: palette.textPrimary }}
+                    >
+                      Cambiar
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <HeaderModeToggle />
+              </View>
             </View>
             <ActiveTimerBanner />
+            <Modal
+              visible={babySwitcherOpen}
+              transparent
+              animationType="fade"
+              onRequestClose={() => setBabySwitcherOpen(false)}
+            >
+              <Pressable
+                className="flex-1 justify-center px-5"
+                style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}
+                onPress={() => setBabySwitcherOpen(false)}
+              >
+                <Pressable
+                  onPress={() => {}}
+                  className="rounded-2xl border p-4 gap-3"
+                  style={{
+                    backgroundColor: palette.bgCard,
+                    borderColor: palette.borderInteractive,
+                  }}
+                >
+                  <Text
+                    className="text-base font-bold"
+                    style={{ color: palette.textPrimary }}
+                  >
+                    Cambiar bebé
+                  </Text>
+                  <View className="gap-2">
+                    {childProfiles.map((p) => {
+                      const active = p.id === childProfile?.id;
+                      return (
+                        <Pressable
+                          key={p.id}
+                          onPress={() => {
+                            void selectChildProfile(p.id);
+                            setBabySwitcherOpen(false);
+                          }}
+                          className="flex-row items-center justify-between rounded-xl border px-3 py-2.5"
+                          style={{
+                            minHeight: MIN_TOUCH_TARGET_PX,
+                            backgroundColor: active
+                              ? palette.brandPrimary
+                              : palette.bgElevated,
+                            borderColor: active
+                              ? palette.brandPrimary
+                              : palette.borderInteractive,
+                          }}
+                        >
+                          <Text
+                            className="text-xs font-bold"
+                            style={{
+                              color: active
+                                ? palette.onBrandPrimary
+                                : palette.textPrimary,
+                            }}
+                          >
+                            {p.nicknameMx} · {formatChildAgeCompactMx(p)}
+                          </Text>
+                          {active ? (
+                            <Text
+                              className="text-xs font-bold"
+                              style={{ color: palette.onBrandPrimary }}
+                            >
+                              ✓ Activo
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <View className="flex-row gap-2 pt-1">
+                    <Pressable
+                      onPress={() => {
+                        setBabySwitcherOpen(false);
+                        router.push('/(tabs)/configuracion');
+                      }}
+                      className="flex-1 rounded-xl border px-3 py-2 items-center justify-center"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET_PX,
+                        backgroundColor: palette.brandSurface,
+                        borderColor: palette.brandPrimary,
+                      }}
+                    >
+                      <Text
+                        className="text-xs font-bold"
+                        style={{ color: palette.brandText }}
+                      >
+                        Agregar / editar bebé
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setBabySwitcherOpen(false)}
+                      className="rounded-xl border px-4 py-2 items-center justify-center"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET_PX,
+                        backgroundColor: palette.bgElevated,
+                        borderColor: palette.borderInteractive,
+                      }}
+                    >
+                      <Text
+                        className="text-xs font-semibold"
+                        style={{ color: palette.textSecondary }}
+                      >
+                        Cerrar
+                      </Text>
+                    </Pressable>
+                  </View>
+                </Pressable>
+              </Pressable>
+            </Modal>
           </View>
         ),
         tabBarActiveTintColor: palette.brandText,
