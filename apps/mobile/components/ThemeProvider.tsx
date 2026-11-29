@@ -289,15 +289,25 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const syncTimersAndLogsFromStorage = useCallback(async () => {
-    const [savedLogs, savedFeed, savedSleep] = await Promise.all([
+    const [savedLogs, savedFeed, savedSleep, savedMeta] = await Promise.all([
       loadPersistedDailyLogs(),
       loadPersistedActiveFeedTimer(),
       loadPersistedActiveSleepStartMs(),
+      loadPersistedLiveTimersMeta(),
     ]);
     setDailyLogs(savedLogs);
     setActiveFeedTimer(savedFeed);
     setActiveSleepStartMs(savedSleep);
-  }, []);
+    setLiveTimersMeta(savedMeta);
+    if (notificationsEnabled) {
+      void syncLiveTimerNotification({
+        activeFeedTimer: savedFeed,
+        activeSleepStartMs: savedSleep,
+        babyName: childProfile?.nicknameMx ?? null,
+        startedByNameMx: savedMeta?.updatedByNameMx ?? null,
+      });
+    }
+  }, [childProfile?.nicknameMx, notificationsEnabled]);
 
   // Keep native live chronometer + action buttons synced with active feed/sleep timers
   useEffect(() => {
@@ -701,6 +711,9 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   const addDailyLogEntry = useCallback(
     (entry: DailyLogEntry) => {
       setDailyLogs((prev) => {
+        if (prev.some((e) => e.id === entry.id)) {
+          return prev;
+        }
         const next = [entry, ...prev];
         void savePersistedDailyLogs(next);
         return next;
@@ -780,7 +793,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       : activeFeedTimer.accumulatedSec +
         Math.max(0, Math.floor((nowMs - activeFeedTimer.startedAtMs) / 1000));
     const entry: DailyLogEntry = {
-      id: `feed-${nowMs}`,
+      id: `feed-${activeFeedTimer.startedAtMs}`,
       kind: 'feed',
       timestampIso: new Date(nowMs).toISOString(),
       feedType: activeFeedTimer.side,
@@ -819,7 +832,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       setActiveSleepStartMs(null);
       void savePersistedActiveSleepStartMs(null);
       addDailyLogEntry({
-        id: `sleep-${now}`,
+        id: `sleep-${activeSleepStartMs}`,
         kind: 'sleep',
         timestampIso: new Date(now).toISOString(),
         durationSec: safeSec,
@@ -1020,11 +1033,14 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       void savePersistedDailyLogs(merged.dailyLogs);
       void savePersistedHealthState(merged.healthState);
 
-      if (
-        merged.liveTimers &&
+      const shouldApplyRemoteTimers =
+        Boolean(merged.liveTimers) &&
         (!liveTimersMeta ||
-          merged.liveTimers.updatedAtIso > liveTimersMeta.updatedAtIso)
-      ) {
+          merged.liveTimers!.updatedAtIso > liveTimersMeta.updatedAtIso ||
+          (merged.liveTimers!.updatedByDevice !== familySync.deviceId &&
+            merged.liveTimers!.updatedAtIso !== liveTimersMeta.updatedAtIso));
+
+      if (merged.liveTimers && shouldApplyRemoteTimers) {
         const nextMeta: LiveTimersMeta = {
           updatedAtIso: merged.liveTimers.updatedAtIso,
           updatedByDevice: merged.liveTimers.updatedByDevice,
@@ -1038,10 +1054,24 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           merged.liveTimers.activeSleepStartMs,
         );
         void savePersistedLiveTimersMeta(nextMeta);
+        if (notificationsEnabled) {
+          void syncLiveTimerNotification({
+            activeFeedTimer: merged.liveTimers.activeFeedTimer,
+            activeSleepStartMs: merged.liveTimers.activeSleepStartMs,
+            babyName: activeProfile?.nicknameMx ?? null,
+            startedByNameMx: nextMeta.updatedByNameMx,
+          });
+        }
       }
       void refreshSnapshot();
     },
-    [childProfile?.id, liveTimersMeta, refreshSnapshot],
+    [
+      childProfile?.id,
+      familySync.deviceId,
+      liveTimersMeta,
+      notificationsEnabled,
+      refreshSnapshot,
+    ],
   );
 
   const setCaregiverName = useCallback((nameMx: string) => {
@@ -1348,16 +1378,54 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     ) {
       return;
     }
+    const pullFamilyFromRemote = async () => {
+      if (syncQueue.length > 0) {
+        await syncFamilyNow();
+        return;
+      }
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      try {
+        const localPayload = buildCurrentPayload();
+        const remote = await supabaseSyncAdapter.joinHousehold({
+          code: familySync.householdCode!,
+          deviceId: familySync.deviceId,
+          caregiverNameMx: familySync.caregiverNameMx,
+        });
+        if (remote.payload) {
+          const merged = mergeFamilyPayloads(localPayload, remote.payload);
+          applyMergedPayload(merged);
+          setFamilySync((prev) => {
+            const next: FamilySyncSession = {
+              ...prev,
+              pingChannelId: remote.pingChannelId || prev.pingChannelId,
+              members: remote.members,
+              lastSyncedAtIso: remote.updatedAtIso || new Date().toISOString(),
+              deletedIds: merged.deletedIds
+                ? [...merged.deletedIds]
+                : prev.deletedIds,
+            };
+            void savePersistedFamilySync(next);
+            return next;
+          });
+        }
+      } catch {
+        // Ignore transient pull errors cleanly.
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    };
+
     const unsubWs = supabaseSyncAdapter.subscribeToHouseholdPings({
       pingChannelId: familySync.pingChannelId,
       ownDeviceId: familySync.deviceId,
       onRemoteUpdate: () => {
-        void syncFamilyNow();
+        void pullFamilyFromRemote();
       },
     });
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        void syncFamilyNow();
+        void pullFamilyFromRemote();
       }
     });
     return () => {
@@ -1369,6 +1437,10 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     familySync.pingChannelId,
     familySync.householdCode,
     familySync.deviceId,
+    familySync.caregiverNameMx,
+    syncQueue.length,
+    buildCurrentPayload,
+    applyMergedPayload,
     syncFamilyNow,
   ]);
 

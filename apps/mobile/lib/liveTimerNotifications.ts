@@ -180,50 +180,58 @@ export async function syncLiveTimerNotification(opts: {
   }
 }
 
+let actionInFlight = false;
+
 export async function handleLiveTimerAction(
   actionId: string,
 ): Promise<boolean> {
-  switch (actionId) {
-    case ACTION_PAUSE_FEED:
-    case ACTION_RESUME_FEED:
-      await pauseOrResumePersistedFeedTimer();
-      break;
-    case ACTION_SAVE_FEED:
-      await savePersistedFeedTimerEntry();
-      break;
-    case ACTION_CANCEL_FEED:
-      await cancelPersistedFeedTimer();
-      break;
-    case ACTION_SAVE_SLEEP:
-      await savePersistedSleepTimerEntry();
-      break;
-    case ACTION_CANCEL_SLEEP:
-      await cancelPersistedSleepTimer();
-      break;
-    default:
-      return false;
-  }
+  if (actionInFlight) return false;
+  actionInFlight = true;
+  try {
+    switch (actionId) {
+      case ACTION_PAUSE_FEED:
+      case ACTION_RESUME_FEED:
+        await pauseOrResumePersistedFeedTimer();
+        break;
+      case ACTION_SAVE_FEED:
+        await savePersistedFeedTimerEntry();
+        break;
+      case ACTION_CANCEL_FEED:
+        await cancelPersistedFeedTimer();
+        break;
+      case ACTION_SAVE_SLEEP:
+        await savePersistedSleepTimerEntry();
+        break;
+      case ACTION_CANCEL_SLEEP:
+        await cancelPersistedSleepTimer();
+        break;
+      default:
+        return false;
+    }
 
-  const [nextFeed, nextSleep, profile, session] = await Promise.all([
-    loadPersistedActiveFeedTimer(),
-    loadPersistedActiveSleepStartMs(),
-    loadPersistedChildProfile(),
-    loadPersistedFamilySync(),
-  ]);
-  await savePersistedLiveTimersMeta({
-    updatedAtIso: new Date().toISOString(),
-    updatedByDevice: session.deviceId,
-    updatedByNameMx: session.caregiverNameMx,
-  });
-  const meta = await loadPersistedLiveTimersMeta();
-  await syncLiveTimerNotification({
-    activeFeedTimer: nextFeed,
-    activeSleepStartMs: nextSleep,
-    babyName: profile?.nicknameMx ?? null,
-    startedByNameMx: meta?.updatedByNameMx ?? null,
-  });
-  void pushPersistedHouseholdStateFromBackground({ notifyTimers: true });
-  return true;
+    const [nextFeed, nextSleep, profile, session] = await Promise.all([
+      loadPersistedActiveFeedTimer(),
+      loadPersistedActiveSleepStartMs(),
+      loadPersistedChildProfile(),
+      loadPersistedFamilySync(),
+    ]);
+    await savePersistedLiveTimersMeta({
+      updatedAtIso: new Date().toISOString(),
+      updatedByDevice: session.deviceId,
+      updatedByNameMx: session.caregiverNameMx,
+    });
+    const meta = await loadPersistedLiveTimersMeta();
+    await syncLiveTimerNotification({
+      activeFeedTimer: nextFeed,
+      activeSleepStartMs: nextSleep,
+      babyName: profile?.nicknameMx ?? null,
+      startedByNameMx: meta?.updatedByNameMx ?? null,
+    });
+    void pushPersistedHouseholdStateFromBackground({ notifyTimers: true });
+    return true;
+  } finally {
+    actionInFlight = false;
+  }
 }
 
 let bgRegistered = false;

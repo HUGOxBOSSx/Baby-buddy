@@ -291,6 +291,35 @@ export function mergeFamilyPayloads(
     mergedLiveTimers = incoming.liveTimers ?? local.liveTimers;
   }
 
+  // If a feed/sleep entry with the deterministic timer start ID is already saved
+  // (or deleted), never resurrect the active timer regardless of device clock skew.
+  if (mergedLiveTimers) {
+    const feedSavedId = mergedLiveTimers.activeFeedTimer
+      ? `feed-${mergedLiveTimers.activeFeedTimer.startedAtMs}`
+      : null;
+    const sleepSavedId =
+      mergedLiveTimers.activeSleepStartMs !== null
+        ? `sleep-${mergedLiveTimers.activeSleepStartMs}`
+        : null;
+    const clearFeed =
+      feedSavedId !== null &&
+      (deletedSet.has(feedSavedId) ||
+        mergedLogs.some((e) => e.id === feedSavedId));
+    const clearSleep =
+      sleepSavedId !== null &&
+      (deletedSet.has(sleepSavedId) ||
+        mergedLogs.some((e) => e.id === sleepSavedId));
+    if (clearFeed || clearSleep) {
+      mergedLiveTimers = {
+        ...mergedLiveTimers,
+        activeFeedTimer: clearFeed ? null : mergedLiveTimers.activeFeedTimer,
+        activeSleepStartMs: clearSleep
+          ? null
+          : mergedLiveTimers.activeSleepStartMs,
+      };
+    }
+  }
+
   return {
     schemaVersion: 1,
     exportedAtIso:

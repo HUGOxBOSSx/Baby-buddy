@@ -246,4 +246,57 @@ describe('family sync domain & SupabaseCloudSyncAdapter', () => {
       'https://example.invalid/functions/v1/notify-family-timer',
     ]);
   });
+
+  it('clears activeFeedTimer when deterministic feed-<startedAtMs> entry already exists even with clock skew', () => {
+    const startedAtMs = 1_700_000_000_000;
+    const papaAheadClock: FamilyBackupPayloadV1 = {
+      schemaVersion: 1,
+      exportedAtIso: '2026-11-28T10:05:00.000Z',
+      childProfiles: [],
+      activeChildId: null,
+      dailyLogs: [],
+      healthState: EMPTY_HEALTH_LOG_STATE,
+      liveTimers: {
+        updatedAtIso: '2026-11-28T10:05:00.000Z',
+        updatedByDevice: 'dev-papa',
+        updatedByNameMx: 'Papá',
+        activeFeedTimer: {
+          side: 'breast_left',
+          startedAtMs,
+          accumulatedSec: 0,
+          paused: false,
+        },
+        activeSleepStartMs: null,
+      },
+    };
+    const mamaSavedWithEarlierClock: FamilyBackupPayloadV1 = {
+      schemaVersion: 1,
+      exportedAtIso: '2026-11-28T10:02:00.000Z',
+      childProfiles: [],
+      activeChildId: null,
+      dailyLogs: [
+        {
+          id: `feed-${startedAtMs}`,
+          kind: 'feed',
+          timestampIso: '2026-11-28T10:02:00.000Z',
+          feedType: 'breast_left',
+          durationSec: 120,
+        },
+      ],
+      healthState: EMPTY_HEALTH_LOG_STATE,
+      liveTimers: {
+        updatedAtIso: '2026-11-28T10:02:00.000Z',
+        updatedByDevice: 'dev-mama',
+        updatedByNameMx: 'Mamá',
+        activeFeedTimer: null,
+        activeSleepStartMs: null,
+      },
+    };
+    const merged = mergeFamilyPayloads(
+      papaAheadClock,
+      mamaSavedWithEarlierClock,
+    );
+    expect(merged.dailyLogs).toHaveLength(1);
+    expect(merged.liveTimers?.activeFeedTimer).toBeNull();
+  });
 });

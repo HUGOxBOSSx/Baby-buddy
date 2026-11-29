@@ -379,14 +379,17 @@ export async function savePersistedFeedTimerEntry(): Promise<void> {
   const now = Date.now();
   const durationSec = Math.max(60, computeTimerElapsedSec(timer, now));
   const current = await loadPersistedDailyLogs();
-  const entry: DailyLogEntry = {
-    id: `feed-${now}`,
-    kind: 'feed',
-    timestampIso: new Date(now).toISOString(),
-    feedType: timer.side,
-    durationSec,
-  };
-  await savePersistedDailyLogs([entry, ...current]);
+  const entryId = `feed-${timer.startedAtMs}`;
+  if (!current.some((e) => e.id === entryId)) {
+    const entry: DailyLogEntry = {
+      id: entryId,
+      kind: 'feed',
+      timestampIso: new Date(now).toISOString(),
+      feedType: timer.side,
+      durationSec,
+    };
+    await savePersistedDailyLogs([entry, ...current]);
+  }
   await savePersistedActiveFeedTimer(null);
 }
 
@@ -403,13 +406,16 @@ export async function savePersistedSleepTimerEntry(): Promise<void> {
     Math.floor((now - startMs) / 1000),
   );
   const current = await loadPersistedDailyLogs();
-  const entry: DailyLogEntry = {
-    id: `sleep-${now}`,
-    kind: 'sleep',
-    timestampIso: new Date(now).toISOString(),
-    durationSec,
-  };
-  await savePersistedDailyLogs([entry, ...current]);
+  const entryId = `sleep-${startMs}`;
+  if (!current.some((e) => e.id === entryId)) {
+    const entry: DailyLogEntry = {
+      id: entryId,
+      kind: 'sleep',
+      timestampIso: new Date(now).toISOString(),
+      durationSec,
+    };
+    await savePersistedDailyLogs([entry, ...current]);
+  }
   await savePersistedActiveSleepStartMs(null);
 }
 
