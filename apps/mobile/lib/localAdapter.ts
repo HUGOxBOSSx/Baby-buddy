@@ -407,7 +407,20 @@ export async function savePersistedFeedTimerEntry(): Promise<void> {
   await savePersistedActiveFeedTimer(null);
 }
 
+async function recordPersistedDeletedId(deletedId: string): Promise<void> {
+  const session = await loadPersistedFamilySync();
+  if (session.deletedIds.includes(deletedId)) return;
+  await savePersistedFamilySync({
+    ...session,
+    deletedIds: [...session.deletedIds, deletedId].slice(-500),
+  });
+}
+
 export async function cancelPersistedFeedTimer(): Promise<void> {
+  const timer = await loadPersistedActiveFeedTimer();
+  if (timer) {
+    await recordPersistedDeletedId(`feed-${timer.startedAtMs}`);
+  }
   await savePersistedActiveFeedTimer(null);
 }
 
@@ -434,6 +447,10 @@ export async function savePersistedSleepTimerEntry(): Promise<void> {
 }
 
 export async function cancelPersistedSleepTimer(): Promise<void> {
+  const startMs = await loadPersistedActiveSleepStartMs();
+  if (startMs !== null) {
+    await recordPersistedDeletedId(`sleep-${startMs}`);
+  }
   await savePersistedActiveSleepStartMs(null);
 }
 
@@ -600,6 +617,9 @@ export async function pushPersistedHouseholdStateFromBackground(opts?: {
       dailyLogs,
       healthState,
       deletedIds: session.deletedIds,
+      ...(session.checklistUpdates
+        ? { checklistUpdates: session.checklistUpdates }
+        : {}),
       liveTimers,
     };
 
@@ -634,6 +654,7 @@ export async function pushPersistedHouseholdStateFromBackground(opts?: {
         members: pushed.members,
         lastSyncedAtIso: pushed.updatedAtIso,
         deletedIds: merged.deletedIds ? [...merged.deletedIds] : session.deletedIds,
+        checklistUpdates: merged.checklistUpdates ?? session.checklistUpdates,
       }),
     ]);
 

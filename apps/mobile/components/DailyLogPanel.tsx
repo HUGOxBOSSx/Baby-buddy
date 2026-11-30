@@ -306,16 +306,20 @@ export function DailyLogPanel() {
   };
 
   const ageMonths = childProfile ? childProfile.ageMonths : 2;
+  const isSleepActive = activeSleepStartMs !== null;
   const napSuggestion = suggestNextNapWindowMx(
     ageMonths,
-    summary.lastSleepIso,
+    summary.lastEffectiveSleepIso,
     new Date(nowMs),
+    { isSleepActive },
   );
   const reminders = computeLocalRemindersMx({
     profile: childProfile,
     dailySummary: summary,
     healthState,
     now: new Date(nowMs),
+    isSleepActive,
+    isFeedActive: activeFeedTimer !== null,
   });
   const sleepElapsedSec =
     activeSleepStartMs !== null
@@ -366,9 +370,11 @@ export function DailyLogPanel() {
           </Text>
         </View>
       </View>
-      <Text className="text-xs font-semibold px-1 text-center" style={{ color: palette.brandText }}>
-        {napSuggestion}
-      </Text>
+      {napSuggestion ? (
+        <Text className="text-xs font-semibold px-1 text-center" style={{ color: palette.brandText }}>
+          {napSuggestion}
+        </Text>
+      ) : null}
 
       {/* Recordatorios locales compactos */}
       {!remindersDismissed && reminders.length > 0 ? (

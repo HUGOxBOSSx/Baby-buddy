@@ -30,6 +30,11 @@ export interface SyncQueueItem {
   readonly updatedAtIso: string;
 }
 
+export interface ChecklistToggleRecord {
+  readonly checked: boolean;
+  readonly updatedAtIso: string;
+}
+
 export interface FamilyBackupPayloadV1 {
   readonly schemaVersion: 1;
   readonly exportedAtIso: string;
@@ -38,6 +43,7 @@ export interface FamilyBackupPayloadV1 {
   readonly dailyLogs: readonly DailyLogEntry[];
   readonly healthState: HealthLogState;
   readonly deletedIds?: readonly string[];
+  readonly checklistUpdates?: Readonly<Record<string, ChecklistToggleRecord>>;
   readonly liveTimers?: SyncedLiveTimers;
 }
 
@@ -162,6 +168,42 @@ export function exportFamilyBackupJson(
   return JSON.stringify(payload, null, 2);
 }
 
+function parseChecklistUpdates(
+  raw: unknown,
+): Record<string, ChecklistToggleRecord> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, ChecklistToggleRecord> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!val || typeof val !== 'object') continue;
+    const rec = val as Record<string, unknown>;
+    if (
+      typeof rec.checked === 'boolean' &&
+      typeof rec.updatedAtIso === 'string' &&
+      rec.updatedAtIso.trim().length > 0
+    ) {
+      out[key] = { checked: rec.checked, updatedAtIso: rec.updatedAtIso };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function mergeChecklistUpdates(
+  local?: Readonly<Record<string, ChecklistToggleRecord>>,
+  incoming?: Readonly<Record<string, ChecklistToggleRecord>>,
+): Record<string, ChecklistToggleRecord> | undefined {
+  const out: Record<string, ChecklistToggleRecord> = {};
+  for (const source of [local, incoming]) {
+    if (!source) continue;
+    for (const [key, rec] of Object.entries(source)) {
+      const existing = out[key];
+      if (!existing || rec.updatedAtIso > existing.updatedAtIso) {
+        out[key] = rec;
+      }
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function parseFamilyBackupJson(
   raw: string,
 ): FamilyBackupPayloadV1 | null {
@@ -196,6 +238,7 @@ export function parseFamilyBackupJson(
     const deletedIds = Array.isArray(obj.deletedIds)
       ? obj.deletedIds.filter((id): id is string => typeof id === 'string')
       : undefined;
+    const checklistUpdates = parseChecklistUpdates(obj.checklistUpdates);
 
     let liveTimers: SyncedLiveTimers | undefined;
     if (typeof obj.liveTimers === 'object' && obj.liveTimers !== null) {
@@ -232,6 +275,7 @@ export function parseFamilyBackupJson(
       dailyLogs,
       healthState,
       ...(deletedIds && deletedIds.length > 0 ? { deletedIds } : {}),
+      ...(checklistUpdates ? { checklistUpdates } : {}),
       ...(liveTimers ? { liveTimers } : {}),
     };
   } catch {
@@ -261,6 +305,27 @@ export function mergeFamilyPayloads(
     local.healthState,
     incoming.healthState,
   );
+  const mergedChecklistUpdates = mergeChecklistUpdates(
+    local.checklistUpdates,
+    incoming.checklistUpdates,
+  );
+
+  const vaccineSet = new Set(mergedHealthRaw.completedVaccineIds);
+  const milestoneSet = new Set(mergedHealthRaw.completedMilestoneIds ?? []);
+  if (mergedChecklistUpdates) {
+    for (const [key, rec] of Object.entries(mergedChecklistUpdates)) {
+      if (key.startsWith('vac:')) {
+        const id = key.slice(4);
+        if (rec.checked) vaccineSet.add(id);
+        else vaccineSet.delete(id);
+      } else if (key.startsWith('ms:')) {
+        const id = key.slice(3);
+        if (rec.checked) milestoneSet.add(id);
+        else milestoneSet.delete(id);
+      }
+    }
+  }
+
   const mergedHealth: HealthLogState = {
     temperatures: mergedHealthRaw.temperatures.filter(
       (t) => !deletedSet.has(t.id),
@@ -269,8 +334,8 @@ export function mergeFamilyPayloads(
       (m) => !deletedSet.has(m.id),
     ),
     growth: mergedHealthRaw.growth.filter((g) => !deletedSet.has(g.id)),
-    completedVaccineIds: mergedHealthRaw.completedVaccineIds,
-    completedMilestoneIds: mergedHealthRaw.completedMilestoneIds,
+    completedVaccineIds: Array.from(vaccineSet),
+    completedMilestoneIds: Array.from(milestoneSet),
   };
 
   const candidateActiveId = local.activeChildId ?? incoming.activeChildId;
@@ -337,6 +402,9 @@ export function mergeFamilyPayloads(
     dailyLogs: mergedLogs,
     healthState: mergedHealth,
     deletedIds: mergedDeletedIds,
+    ...(mergedChecklistUpdates
+      ? { checklistUpdates: mergedChecklistUpdates }
+      : {}),
     ...(mergedLiveTimers ? { liveTimers: mergedLiveTimers } : {}),
   };
 }
@@ -363,6 +431,7 @@ export interface FamilySyncSession {
   readonly lastSyncedAtIso: string | null;
   readonly members: readonly FamilyMemberSummary[];
   readonly deletedIds: readonly string[];
+  readonly checklistUpdates?: Readonly<Record<string, ChecklistToggleRecord>>;
 }
 
 const HOUSEHOLD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -437,6 +506,7 @@ export function parseFamilySyncSession(
         typeof obj.lastSyncedAtIso === 'string' ? obj.lastSyncedAtIso : null,
       members,
       deletedIds,
+      checklistUpdates: parseChecklistUpdates(obj.checklistUpdates),
     };
   } catch {
     return null;

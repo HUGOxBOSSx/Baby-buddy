@@ -6,6 +6,7 @@ import {
   exportFamilyBackupJson,
   mergeChildProfiles,
   mergeDailyLogEntries,
+  mergeFamilyPayloads,
   mergeHealthLogState,
   parseFamilyBackupJson,
   parseSyncQueue,
@@ -108,5 +109,64 @@ describe('syncQueue and family backup', () => {
     expect(parsed?.schemaVersion).toBe(1);
     expect(parsed?.childProfiles[0]?.nicknameMx).toBe('Sofía');
     expect(parseFamilyBackupJson('{"schemaVersion":99}')).toBeNull();
+  });
+
+  it('allows unchecking and re-checking vaccines & milestones across devices via LWW checklistUpdates', () => {
+    const base = {
+      schemaVersion: 1 as const,
+      exportedAtIso: '2026-11-29T10:00:00Z',
+      childProfiles: [],
+      activeChildId: null,
+      dailyLogs: [],
+    };
+    const deviceAUnchecked = {
+      ...base,
+      exportedAtIso: '2026-11-29T10:05:00Z',
+      healthState: {
+        ...EMPTY_HEALTH_LOG_STATE,
+        completedVaccineIds: [],
+        completedMilestoneIds: [],
+      },
+      checklistUpdates: {
+        'vac:bcg-0m': { checked: false, updatedAtIso: '2026-11-29T10:05:00Z' },
+        'ms:m0-sostien-cabeza': {
+          checked: false,
+          updatedAtIso: '2026-11-29T10:05:00Z',
+        },
+      },
+    };
+    const deviceBStillChecked = {
+      ...base,
+      exportedAtIso: '2026-11-29T10:01:00Z',
+      healthState: {
+        ...EMPTY_HEALTH_LOG_STATE,
+        completedVaccineIds: ['bcg-0m'],
+        completedMilestoneIds: ['m0-sostien-cabeza'],
+      },
+      checklistUpdates: {
+        'vac:bcg-0m': { checked: true, updatedAtIso: '2026-11-29T10:01:00Z' },
+        'ms:m0-sostien-cabeza': {
+          checked: true,
+          updatedAtIso: '2026-11-29T10:01:00Z',
+        },
+      },
+    };
+
+    const mergedUnchecked = mergeFamilyPayloads(
+      deviceBStillChecked,
+      deviceAUnchecked,
+    );
+    expect(mergedUnchecked.healthState.completedVaccineIds).toEqual([]);
+    expect(mergedUnchecked.healthState.completedMilestoneIds).toEqual([]);
+
+    const deviceBRechecked = {
+      ...deviceBStillChecked,
+      exportedAtIso: '2026-11-29T10:06:00Z',
+      checklistUpdates: {
+        'vac:bcg-0m': { checked: true, updatedAtIso: '2026-11-29T10:06:00Z' },
+      },
+    };
+    const mergedRechecked = mergeFamilyPayloads(mergedUnchecked, deviceBRechecked);
+    expect(mergedRechecked.healthState.completedVaccineIds).toEqual(['bcg-0m']);
   });
 });

@@ -419,6 +419,8 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       dailySummary: todaySummary,
       healthState,
       now,
+      isSleepActive: activeSleepStartMs !== null,
+      isFeedActive: activeFeedTimer !== null,
     });
     for (const rem of reminders) {
       if (rem.urgency !== 'due') continue;
@@ -434,7 +436,14 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
         });
       }
     }
-  }, [childProfile, dailyLogs, healthState, notificationsEnabled]);
+  }, [
+    activeFeedTimer,
+    activeSleepStartMs,
+    childProfile,
+    dailyLogs,
+    healthState,
+    notificationsEnabled,
+  ]);
 
   const refreshSnapshot = useCallback(async () => {
     const [summary, single, multi] = await Promise.all([
@@ -856,10 +865,13 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   }, [activeFeedTimer, addDailyLogEntry, touchLiveTimersMeta]);
 
   const cancelActiveFeedTimer = useCallback(() => {
+    if (activeFeedTimer) {
+      recordDeletedId(`feed-${activeFeedTimer.startedAtMs}`);
+    }
     setActiveFeedTimer(null);
     void savePersistedActiveFeedTimer(null);
     touchLiveTimersMeta();
-  }, [touchLiveTimersMeta]);
+  }, [activeFeedTimer, recordDeletedId, touchLiveTimersMeta]);
 
   const startSleepTimer = useCallback(
     (offsetMin = 0) => {
@@ -894,10 +906,13 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const cancelSleepTimer = useCallback(() => {
+    if (activeSleepStartMs !== null) {
+      recordDeletedId(`sleep-${activeSleepStartMs}`);
+    }
     setActiveSleepStartMs(null);
     void savePersistedActiveSleepStartMs(null);
     touchLiveTimersMeta();
-  }, [touchLiveTimersMeta]);
+  }, [activeSleepStartMs, recordDeletedId, touchLiveTimersMeta]);
 
   const addTemperatureLog = useCallback(
     (entry: TemperatureLogEntry) => {
@@ -992,8 +1007,24 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     [enqueueSync, recordDeletedId],
   );
 
+  const recordChecklistToggle = useCallback((key: string, checked: boolean) => {
+    const nowIso = new Date().toISOString();
+    setFamilySync((prev) => {
+      const next: FamilySyncSession = {
+        ...prev,
+        checklistUpdates: {
+          ...(prev.checklistUpdates ?? {}),
+          [key]: { checked, updatedAtIso: nowIso },
+        },
+      };
+      void savePersistedFamilySync(next);
+      return next;
+    });
+  }, []);
+
   const toggleVaccineCompleted = useCallback(
     (vaccineId: string) => {
+      const nextChecked = !healthState.completedVaccineIds.includes(vaccineId);
       setHealthState((prev) => {
         const exists = prev.completedVaccineIds.includes(vaccineId);
         const next: HealthLogState = {
@@ -1005,13 +1036,17 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
         void savePersistedHealthState(next);
         return next;
       });
+      recordChecklistToggle(`vac:${vaccineId}`, nextChecked);
       enqueueSync('health_log', `vac-${vaccineId}`, 'upsert');
     },
-    [enqueueSync],
+    [enqueueSync, healthState.completedVaccineIds, recordChecklistToggle],
   );
 
   const toggleMilestoneCompleted = useCallback(
     (milestoneId: string) => {
+      const nextChecked = !(healthState.completedMilestoneIds ?? []).includes(
+        milestoneId,
+      );
       setHealthState((prev) => {
         const currentIds = prev.completedMilestoneIds ?? [];
         const exists = currentIds.includes(milestoneId);
@@ -1024,9 +1059,10 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
         void savePersistedHealthState(next);
         return next;
       });
+      recordChecklistToggle(`ms:${milestoneId}`, nextChecked);
       enqueueSync('health_log', `ms-${milestoneId}`, 'upsert');
     },
-    [enqueueSync],
+    [enqueueSync, healthState.completedMilestoneIds, recordChecklistToggle],
   );
 
   const buildCurrentPayload = useCallback((): FamilyBackupPayloadV1 => {
@@ -1046,6 +1082,9 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       dailyLogs,
       healthState,
       deletedIds: familySync.deletedIds,
+      ...(familySync.checklistUpdates
+        ? { checklistUpdates: familySync.checklistUpdates }
+        : {}),
       liveTimers,
     };
   }, [
@@ -1055,6 +1094,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     childProfiles,
     dailyLogs,
     familySync.caregiverNameMx,
+    familySync.checklistUpdates,
     familySync.deletedIds,
     familySync.deviceId,
     healthState,
@@ -1209,6 +1249,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           members: pushed.members,
           lastSyncedAtIso: nowIso,
           deletedIds: merged.deletedIds ? [...merged.deletedIds] : prev.deletedIds,
+          checklistUpdates: merged.checklistUpdates ?? prev.checklistUpdates,
         };
         void savePersistedFamilySync(next);
         return next;
@@ -1417,7 +1458,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     const hasLiveTimer = syncQueue.some((q) => q.entityType === 'live_timer');
     const timer = setTimeout(() => {
       void syncFamilyNow();
-    }, hasLiveTimer ? 50 : 1500);
+    }, hasLiveTimer ? 50 : 400);
     return () => clearTimeout(timer);
   }, [
     hydrated,
@@ -1468,6 +1509,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
             deletedIds: merged.deletedIds
               ? [...merged.deletedIds]
               : prev.deletedIds,
+            checklistUpdates: merged.checklistUpdates ?? prev.checklistUpdates,
           };
           void savePersistedFamilySync(next);
           return next;

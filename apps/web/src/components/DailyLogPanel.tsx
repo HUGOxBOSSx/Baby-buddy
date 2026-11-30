@@ -275,17 +275,21 @@ export function DailyLogPanel() {
   );
 
   const ageMonths = childProfile ? childProfile.ageMonths : 2;
+  const isSleepActive = activeSleepStartMs !== null;
   const wakeGuidance = getWakeWindowGuidanceMx(ageMonths, summary.hoursSinceLastSleep);
   const napSuggestion = suggestNextNapWindowMx(
     ageMonths,
-    summary.lastSleepIso,
+    summary.lastEffectiveSleepIso,
     new Date(nowMs),
+    { isSleepActive },
   );
   const reminders = computeLocalRemindersMx({
     profile: childProfile,
     dailySummary: summary,
     healthState,
     now: new Date(nowMs),
+    isSleepActive,
+    isFeedActive: activeFeedTimer !== null,
   });
   const sleepElapsedSec =
     activeSleepStartMs !== null
@@ -337,9 +341,11 @@ export function DailyLogPanel() {
               : 'Sin registro'}
           </p>
           <p className="text-[11px] text-ink-secondary">{wakeGuidance}</p>
-          <p className="text-[11px] font-semibold text-brand-text">
-            {napSuggestion}
-          </p>
+          {napSuggestion ? (
+            <p className="text-[11px] font-semibold text-brand-text">
+              {napSuggestion}
+            </p>
+          ) : null}
         </div>
       </div>
 

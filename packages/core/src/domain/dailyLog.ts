@@ -114,10 +114,29 @@ export interface DailyLogSummary {
   readonly hoursSinceLastWetDiaper: number | null;
   readonly hoursSinceLastDiaper: number | null;
   readonly hoursSinceLastFeed: number | null;
+  readonly hoursSinceLastEffectiveFeed: number | null;
   readonly hoursSinceLastSleep: number | null;
   readonly lastSleepIso: string | null;
+  readonly lastEffectiveSleepIso: string | null;
   readonly hydrationAlertMx: string | null;
   readonly stoolAlertMx: string | null;
+}
+
+export const EFFECTIVE_NAP_MIN_SEC = 15 * 60;
+export const EFFECTIVE_BREAST_FEED_MIN_SEC = 5 * 60;
+export const EFFECTIVE_BOTTLE_MIN_ML = 20;
+
+export function isEffectiveFeedEntry(entry: DailyLogEntry): boolean {
+  if (entry.kind !== 'feed' || entry.feedType === 'pumping') {
+    return false;
+  }
+  if (entry.feedType === 'bottle') {
+    return (entry.volumeMl ?? 0) >= EFFECTIVE_BOTTLE_MIN_ML;
+  }
+  if (entry.feedType === 'solids') {
+    return true;
+  }
+  return (entry.durationSec ?? 0) >= EFFECTIVE_BREAST_FEED_MIN_SEC;
 }
 
 export const BOTTLE_PRESET_ML = [30, 60, 90, 120, 150, 180] as const;
@@ -347,9 +366,18 @@ export function summarizeDailyLog(
   const lastFeed = sortedAll.find(
     (e) => e.kind === 'feed' && e.feedType !== 'pumping',
   );
+  const lastEffectiveFeed = sortedAll.find(isEffectiveFeedEntry);
   const hoursSinceLastFeed = lastFeed
     ? round1(
         Math.max(0, (nowMs - new Date(lastFeed.timestampIso).getTime()) / 3_600_000),
+      )
+    : null;
+  const hoursSinceLastEffectiveFeed = lastEffectiveFeed
+    ? round1(
+        Math.max(
+          0,
+          (nowMs - new Date(lastEffectiveFeed.timestampIso).getTime()) / 3_600_000,
+        ),
       )
     : null;
 
@@ -372,6 +400,9 @@ export function summarizeDailyLog(
     : null;
 
   const lastSleep = sortedAll.find((e) => e.kind === 'sleep');
+  const lastEffectiveSleep = sortedAll.find(
+    (e) => e.kind === 'sleep' && e.durationSec >= EFFECTIVE_NAP_MIN_SEC,
+  );
   const hoursSinceLastSleep = lastSleep
     ? round1(
         Math.max(0, (nowMs - new Date(lastSleep.timestampIso).getTime()) / 3_600_000),
@@ -427,8 +458,12 @@ export function summarizeDailyLog(
     hoursSinceLastWetDiaper,
     hoursSinceLastDiaper,
     hoursSinceLastFeed,
+    hoursSinceLastEffectiveFeed,
     hoursSinceLastSleep,
     lastSleepIso: lastSleep ? lastSleep.timestampIso : null,
+    lastEffectiveSleepIso: lastEffectiveSleep
+      ? lastEffectiveSleep.timestampIso
+      : null,
     hydrationAlertMx,
     stoolAlertMx,
   };
@@ -536,7 +571,11 @@ export function suggestNextNapWindowMx(
   ageMonths: number,
   lastSleepIso: string | null,
   now: Date = new Date(),
+  options?: { readonly isSleepActive?: boolean },
 ): string {
+  if (options?.isSleepActive) {
+    return '';
+  }
   if (ageMonths >= 36) {
     return 'Siesta opcional según su descanso diario.';
   }

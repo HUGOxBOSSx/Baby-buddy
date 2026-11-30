@@ -17,8 +17,17 @@ export function computeLocalRemindersMx(input: {
   readonly dailySummary: DailyLogSummary;
   readonly healthState: HealthLogState;
   readonly now?: Date;
+  readonly isSleepActive?: boolean;
+  readonly isFeedActive?: boolean;
 }): readonly LocalReminderItem[] {
-  const { profile, dailySummary, healthState, now = new Date() } = input;
+  const {
+    profile,
+    dailySummary,
+    healthState,
+    now = new Date(),
+    isSleepActive = false,
+    isFeedActive = false,
+  } = input;
   const dueItems: LocalReminderItem[] = [];
   const infoItems: LocalReminderItem[] = [];
   const ageMonths = profile ? profile.ageMonths : 2;
@@ -60,8 +69,9 @@ export function computeLocalRemindersMx(input: {
     }
   }
 
-  const hoursSinceFeed = dailySummary.hoursSinceLastFeed;
+  const hoursSinceFeed = dailySummary.hoursSinceLastEffectiveFeed;
   if (
+    !isFeedActive &&
     hoursSinceFeed !== null &&
     ((ageMonths < 6 && hoursSinceFeed >= 3.5) ||
       (ageMonths < 12 && hoursSinceFeed >= 4.5))
@@ -75,11 +85,12 @@ export function computeLocalRemindersMx(input: {
     });
   }
 
-  if (ageMonths < 36 && dailySummary.lastSleepIso) {
+  if (ageMonths < 36 && !isSleepActive && dailySummary.lastEffectiveSleepIso) {
     const napText = suggestNextNapWindowMx(
       ageMonths,
-      dailySummary.lastSleepIso,
+      dailySummary.lastEffectiveSleepIso,
       now,
+      { isSleepActive },
     );
     if (
       napText.startsWith('Ventana de siesta abierta') ||

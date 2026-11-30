@@ -211,6 +211,49 @@ describe('dailyLog domain', () => {
     expect(
       suggestNextNapWindowMx(4, summary.lastSleepIso, new Date(2026, 10, 25, 13, 0, 0)),
     ).toContain('Ventana sugerida pasada (11:30–12:30)');
+    expect(
+      suggestNextNapWindowMx(4, summary.lastSleepIso, new Date(2026, 10, 25, 13, 0, 0), {
+        isSleepActive: true,
+      }),
+    ).toBe('');
+
+    const testNow = new Date(2026, 10, 25, 13, 0, 0);
+    const shortNapSummary = summarizeDailyLog(
+      [
+        {
+          id: 's-effective',
+          kind: 'sleep',
+          timestampIso: '2026-11-25T09:00:00',
+          durationSec: 1200,
+        },
+        {
+          id: 's-short',
+          kind: 'sleep',
+          timestampIso: '2026-11-25T11:00:00',
+          durationSec: 600,
+        },
+        {
+          id: 'f-effective',
+          kind: 'feed',
+          timestampIso: '2026-11-25T08:00:00',
+          feedType: 'breast_left',
+          durationSec: 600,
+        },
+        {
+          id: 'f-short',
+          kind: 'feed',
+          timestampIso: '2026-11-25T12:30:00',
+          feedType: 'breast_right',
+          durationSec: 120,
+        },
+      ],
+      resolveDateRangePreset('today', testNow),
+      testNow,
+    );
+    expect(shortNapSummary.lastSleepIso).toBe('2026-11-25T11:00:00');
+    expect(shortNapSummary.lastEffectiveSleepIso).toBe('2026-11-25T09:00:00');
+    expect(shortNapSummary.hoursSinceLastFeed).toBe(0.5);
+    expect(shortNapSummary.hoursSinceLastEffectiveFeed).toBe(5);
   });
 
   it('parses event log entries and formats retro time offsets', () => {
