@@ -2,7 +2,7 @@
   "expo": {
     "name": "Baby Buddy MX",
     "slug": "baby-buddy-mx",
-    "version": "0.5.2",
+    "version": "0.5.3",
     "scheme": "babybuddymx",
     "orientation": "portrait",
     "icon": "./assets/mascot/mascot-home.png",
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "mx.babybuddy.app",
-      "versionCode": 21,
+      "versionCode": 22,
       "permissions": [
         "POST_NOTIFICATIONS",
         "ACCESS_COARSE_LOCATION",

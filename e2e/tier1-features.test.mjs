@@ -818,3 +818,21 @@ test('T1-F11-02: Pro plan card, visual details modal, updated pricing, and local
   assert.match(monetization, /priceMxn:\s*388/);
   assert.match(monetization, /equivalentMonthlyMxn:\s*32/);
 });
+
+test('T1-F11-03: notification timer actions await family sync and leave a persistent retry mutation', { skip: SKIP_APP_REASON }, () => {
+  const notifications = readTextSafe(path.join(ROOT_DIR, 'apps', 'mobile', 'lib', 'liveTimerNotifications.ts'));
+  assert.match(notifications, /await enqueuePersistedLiveTimerActionSync\(\)/);
+  assert.match(notifications, /await pushPersistedHouseholdStateFromBackground\(\{ notifyTimers: true \}\)/);
+  assert.doesNotMatch(notifications, /void pushPersistedHouseholdStateFromBackground/);
+
+  const adapter = readTextSafe(path.join(ROOT_DIR, 'apps', 'mobile', 'lib', 'localAdapter.ts'));
+  assert.match(adapter, /export async function enqueuePersistedLiveTimerActionSync/);
+  assert.match(adapter, /entityType: 'live_timer'/);
+  assert.match(adapter, /pushPersistedHouseholdStateFromBackground[\s\S]*Promise<boolean>/);
+  assert.match(adapter, /await savePersistedSyncQueue\(\[\]\)/);
+
+  const provider = readTextSafe(path.join(ROOT_DIR, 'apps', 'mobile', 'components', 'ThemeProvider.tsx'));
+  assert.match(provider, /loadPersistedSyncQueue\(\)/);
+  assert.match(provider, /setSyncQueue\(savedQueue\)/);
+});
+

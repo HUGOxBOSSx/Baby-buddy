@@ -323,16 +323,19 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const syncTimersAndLogsFromStorage = useCallback(async () => {
-    const [savedLogs, savedFeed, savedSleep, savedMeta] = await Promise.all([
-      loadPersistedDailyLogs(),
-      loadPersistedActiveFeedTimer(),
-      loadPersistedActiveSleepStartMs(),
-      loadPersistedLiveTimersMeta(),
-    ]);
+    const [savedLogs, savedFeed, savedSleep, savedMeta, savedQueue] =
+      await Promise.all([
+        loadPersistedDailyLogs(),
+        loadPersistedActiveFeedTimer(),
+        loadPersistedActiveSleepStartMs(),
+        loadPersistedLiveTimersMeta(),
+        loadPersistedSyncQueue(),
+      ]);
     setDailyLogs(savedLogs);
     setActiveFeedTimer(savedFeed);
     setActiveSleepStartMs(savedSleep);
     setLiveTimersMeta(savedMeta);
+    setSyncQueue(savedQueue);
     if (notificationsEnabled) {
       void syncLiveTimerNotification({
         activeFeedTimer: savedFeed,

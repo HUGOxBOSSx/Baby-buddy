@@ -13,6 +13,7 @@ import {
   assertEthicalComplianceConfig,
   computeTimerElapsedSec,
   createChildProfileSummary,
+  enqueueSyncMutation,
   generateDeviceId,
   isStageId,
   isValidHour,
@@ -333,6 +334,18 @@ export async function savePersistedSyncQueue(
   );
 }
 
+export async function enqueuePersistedLiveTimerActionSync(): Promise<void> {
+  const queue = await loadPersistedSyncQueue();
+  const next = enqueueSyncMutation(queue, {
+    id: `sync-live-action-${Date.now()}`,
+    entityType: 'live_timer',
+    entityId: 'active',
+    operation: 'upsert',
+    updatedAtIso: new Date().toISOString(),
+  });
+  await savePersistedSyncQueue(next);
+}
+
 export function verifyEthicalCompliance(): void {
   assertEthicalComplianceConfig(ETHICAL_GUARDRAILS);
 }
@@ -566,8 +579,8 @@ export async function savePersistedClothingLayers(
 
 export async function pushPersistedHouseholdStateFromBackground(opts?: {
   readonly notifyTimers?: boolean;
-}): Promise<void> {
-  if (!supabaseSyncConfig.enabled) return;
+}): Promise<boolean> {
+  if (!supabaseSyncConfig.enabled) return false;
   try {
     const [
       session,
@@ -588,7 +601,7 @@ export async function pushPersistedHouseholdStateFromBackground(opts?: {
       loadPersistedActiveSleepStartMs(),
       loadPersistedLiveTimersMeta(),
     ]);
-    if (!session.householdCode) return;
+    if (!session.householdCode) return false;
 
     const childProfiles =
       multi.profiles.length > 0
@@ -667,7 +680,10 @@ export async function pushPersistedHouseholdStateFromBackground(opts?: {
         babyName: activeChild?.nicknameMx ?? null,
       });
     }
-  } catch {
-    // Ignore background network errors cleanly.
+    await savePersistedSyncQueue([]);
+    return true;
+  } catch (err) {
+    console.warn('[localAdapter] background household push failed', err);
+    return false;
   }
 }

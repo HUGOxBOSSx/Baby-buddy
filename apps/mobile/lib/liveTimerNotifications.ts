@@ -9,6 +9,7 @@ import { Platform } from 'react-native';
 import {
   cancelPersistedFeedTimer,
   cancelPersistedSleepTimer,
+  enqueuePersistedLiveTimerActionSync,
   loadPersistedActiveFeedTimer,
   loadPersistedActiveSleepStartMs,
   loadPersistedChildProfile,
@@ -227,7 +228,8 @@ export async function handleLiveTimerAction(
       babyName: profile?.nicknameMx ?? null,
       startedByNameMx: meta?.updatedByNameMx ?? null,
     });
-    void pushPersistedHouseholdStateFromBackground({ notifyTimers: true });
+    await enqueuePersistedLiveTimerActionSync();
+    await pushPersistedHouseholdStateFromBackground({ notifyTimers: true });
     return true;
   } finally {
     actionInFlight = false;
