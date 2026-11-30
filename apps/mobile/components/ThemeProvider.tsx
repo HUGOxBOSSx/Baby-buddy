@@ -1083,9 +1083,17 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       void savePersistedDailyLogs(merged.dailyLogs);
       void savePersistedHealthState(merged.healthState);
 
+      const timerClearedByMerge =
+        Boolean(merged.liveTimers) &&
+        ((activeFeedTimer !== null &&
+          merged.liveTimers!.activeFeedTimer === null) ||
+          (activeSleepStartMs !== null &&
+            merged.liveTimers!.activeSleepStartMs === null));
+
       const shouldApplyRemoteTimers =
         Boolean(merged.liveTimers) &&
-        (!liveTimersMeta ||
+        (timerClearedByMerge ||
+          !liveTimersMeta ||
           merged.liveTimers!.updatedAtIso > liveTimersMeta.updatedAtIso ||
           (merged.liveTimers!.updatedByDevice !== familySync.deviceId &&
             merged.liveTimers!.updatedAtIso !== liveTimersMeta.updatedAtIso));
@@ -1116,6 +1124,8 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       void refreshSnapshot();
     },
     [
+      activeFeedTimer,
+      activeSleepStartMs,
       childProfile?.id,
       familySync.deviceId,
       liveTimersMeta,
@@ -1407,7 +1417,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     const hasLiveTimer = syncQueue.some((q) => q.entityType === 'live_timer');
     const timer = setTimeout(() => {
       void syncFamilyNow();
-    }, hasLiveTimer ? 300 : 1500);
+    }, hasLiveTimer ? 50 : 1500);
     return () => clearTimeout(timer);
   }, [
     hydrated,
@@ -1429,7 +1439,64 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     refreshFcmRegistration,
   ]);
 
-  // Realtime WebSocket subscription + foreground pull
+  const pullFamilyFromRemote = useCallback(async () => {
+    if (!supabaseSyncConfig.enabled || !familySync.householdCode) {
+      return;
+    }
+    if (syncQueue.length > 0) {
+      await syncFamilyNow();
+      return;
+    }
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    try {
+      const localPayload = buildCurrentPayload();
+      const remote = await supabaseSyncAdapter.joinHousehold({
+        code: familySync.householdCode,
+        deviceId: familySync.deviceId,
+        caregiverNameMx: familySync.caregiverNameMx,
+      });
+      if (remote.payload) {
+        const merged = mergeFamilyPayloads(localPayload, remote.payload);
+        applyMergedPayload(merged);
+        setFamilySync((prev) => {
+          const next: FamilySyncSession = {
+            ...prev,
+            pingChannelId: remote.pingChannelId || prev.pingChannelId,
+            members: remote.members,
+            lastSyncedAtIso: remote.updatedAtIso || new Date().toISOString(),
+            deletedIds: merged.deletedIds
+              ? [...merged.deletedIds]
+              : prev.deletedIds,
+          };
+          void savePersistedFamilySync(next);
+          return next;
+        });
+      }
+    } catch {
+      // Ignore transient pull errors cleanly.
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [
+    applyMergedPayload,
+    buildCurrentPayload,
+    familySync.caregiverNameMx,
+    familySync.deviceId,
+    familySync.householdCode,
+    syncFamilyNow,
+    syncQueue.length,
+  ]);
+
+  const pullFamilyRef = useRef(pullFamilyFromRemote);
+  const refreshFcmRef = useRef(refreshFcmRegistration);
+
+  useEffect(() => {
+    pullFamilyRef.current = pullFamilyFromRemote;
+    refreshFcmRef.current = refreshFcmRegistration;
+  }, [pullFamilyFromRemote, refreshFcmRegistration]);
+
+  // Realtime WebSocket subscription (stable deps so socket stays open) + foreground pull
   useEffect(() => {
     if (
       !hydrated ||
@@ -1439,72 +1506,35 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     ) {
       return;
     }
-    const pullFamilyFromRemote = async () => {
-      if (syncQueue.length > 0) {
-        await syncFamilyNow();
-        return;
-      }
-      if (syncInFlightRef.current) return;
-      syncInFlightRef.current = true;
-      try {
-        const localPayload = buildCurrentPayload();
-        const remote = await supabaseSyncAdapter.joinHousehold({
-          code: familySync.householdCode!,
-          deviceId: familySync.deviceId,
-          caregiverNameMx: familySync.caregiverNameMx,
-        });
-        if (remote.payload) {
-          const merged = mergeFamilyPayloads(localPayload, remote.payload);
-          applyMergedPayload(merged);
-          setFamilySync((prev) => {
-            const next: FamilySyncSession = {
-              ...prev,
-              pingChannelId: remote.pingChannelId || prev.pingChannelId,
-              members: remote.members,
-              lastSyncedAtIso: remote.updatedAtIso || new Date().toISOString(),
-              deletedIds: merged.deletedIds
-                ? [...merged.deletedIds]
-                : prev.deletedIds,
-            };
-            void savePersistedFamilySync(next);
-            return next;
-          });
-        }
-      } catch {
-        // Ignore transient pull errors cleanly.
-      } finally {
-        syncInFlightRef.current = false;
-      }
-    };
 
     const unsubWs = supabaseSyncAdapter.subscribeToHouseholdPings({
       pingChannelId: familySync.pingChannelId,
       ownDeviceId: familySync.deviceId,
       onRemoteUpdate: () => {
-        void pullFamilyFromRemote();
+        void pullFamilyRef.current();
       },
     });
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        void pullFamilyFromRemote();
-        void refreshFcmRegistration();
+        void pullFamilyRef.current();
+        void refreshFcmRef.current();
       }
     });
+    const foregroundFallback = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void pullFamilyRef.current();
+      }
+    }, 8000);
     return () => {
       unsubWs();
       appSub.remove();
+      clearInterval(foregroundFallback);
     };
   }, [
     hydrated,
     familySync.pingChannelId,
     familySync.householdCode,
     familySync.deviceId,
-    familySync.caregiverNameMx,
-    syncQueue.length,
-    buildCurrentPayload,
-    applyMergedPayload,
-    syncFamilyNow,
-    refreshFcmRegistration,
   ]);
 
   const exportFamilyBackup = useCallback(

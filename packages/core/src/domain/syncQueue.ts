@@ -310,8 +310,14 @@ export function mergeFamilyPayloads(
       (deletedSet.has(sleepSavedId) ||
         mergedLogs.some((e) => e.id === sleepSavedId));
     if (clearFeed || clearSleep) {
+      const latestIso = [
+        mergedLiveTimers.updatedAtIso,
+        local.exportedAtIso,
+        incoming.exportedAtIso,
+      ].sort()[2]!;
       mergedLiveTimers = {
         ...mergedLiveTimers,
+        updatedAtIso: latestIso,
         activeFeedTimer: clearFeed ? null : mergedLiveTimers.activeFeedTimer,
         activeSleepStartMs: clearSleep
           ? null

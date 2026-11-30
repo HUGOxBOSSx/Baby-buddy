@@ -306,6 +306,7 @@ export class SupabaseCloudSyncAdapter {
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let refCounter = 1;
+    let openCount = 0;
 
     const clearTimers = () => {
       if (heartbeatTimer !== null) {
@@ -329,6 +330,8 @@ export class SupabaseCloudSyncAdapter {
 
       socket.onopen = () => {
         if (!socket || closed) return;
+        const isReconnect = openCount > 0;
+        openCount += 1;
         const joinRef = String(refCounter++);
         socket.send(
           JSON.stringify({
@@ -364,6 +367,10 @@ export class SupabaseCloudSyncAdapter {
             );
           }
         }, 25000);
+
+        if (isReconnect) {
+          params.onRemoteUpdate();
+        }
       };
 
       socket.onmessage = (event) => {
