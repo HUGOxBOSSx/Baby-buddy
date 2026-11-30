@@ -1400,10 +1400,11 @@ export function subscribeWebFamilyRealtime(params: {
         snap.familySync.pingChannelId,
       );
       if (!ping || ping.updatedByDevice === snap.familySync.deviceId) return;
-      if (
-        !snap.familySync.lastSyncedAtIso ||
-        ping.updatedAtIso > snap.familySync.lastSyncedAtIso
-      ) {
+      const pingMs = Date.parse(ping.updatedAtIso);
+      if (!Number.isFinite(pingMs)) return;
+      const lastSynced = snap.familySync.lastSyncedAtIso;
+      const lastSyncedMs = lastSynced ? Date.parse(lastSynced) : Number.NaN;
+      if (!lastSynced || !Number.isFinite(lastSyncedMs) || pingMs > lastSyncedMs) {
         await syncStoredFamilyNow();
       }
     } catch {

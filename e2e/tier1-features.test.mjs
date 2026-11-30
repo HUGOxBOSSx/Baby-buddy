@@ -836,10 +836,14 @@ test('T1-F11-03: notification timer actions await family sync and leave a persis
   assert.match(provider, /setSyncQueue\(savedQueue\)/);
 });
 
-test('T1-F11-04: Firebase fallback and lightweight realtime ping checks are wired', { skip: SKIP_APP_REASON }, () => {
+test('T1-F11-04: direct Firebase initialization and lightweight realtime ping checks are wired', { skip: SKIP_APP_REASON }, () => {
   const firebasePlugin = readTextSafe(path.join(ROOT_DIR, 'apps', 'mobile', 'plugins', 'withOptionalGoogleServices.js'));
   assert.match(firebasePlugin, /FirebaseApp initialized from generated resources/);
   assert.match(firebasePlugin, /google_app_id/);
+  assert.match(firebasePlugin, /FirebaseApp\.getApps\(this\)/);
+  assert.match(firebasePlugin, /FirebaseOptions\.Builder\(\)/);
+  assert.match(firebasePlugin, /com\.google\.firebase:firebase-messaging/);
+  assert.doesNotMatch(firebasePlugin, /Class\.forName/);
   assert.doesNotMatch(firebasePlugin, /val initDefault/);
 
   const syncAdapter = readTextSafe(path.join(ROOT_DIR, 'packages', 'core', 'src', 'adapters', 'supabaseSync.ts'));
@@ -849,9 +853,11 @@ test('T1-F11-04: Firebase fallback and lightweight realtime ping checks are wire
   const mobileProvider = readTextSafe(path.join(ROOT_DIR, 'apps', 'mobile', 'components', 'ThemeProvider.tsx'));
   assert.match(mobileProvider, /getHouseholdPing/);
   assert.match(mobileProvider, /2500\);/);
+  assert.match(mobileProvider, /Date\.parse\(ping\.updatedAtIso\)/);
   assert.match(mobileProvider, /pullPendingRef/);
 
   const webAdapter = readTextSafe(path.join(ROOT_DIR, 'apps', 'web', 'src', 'lib', 'localAdapter.ts'));
   assert.match(webAdapter, /getHouseholdPing/);
+  assert.match(webAdapter, /Date\.parse\(ping\.updatedAtIso\)/);
 });
 

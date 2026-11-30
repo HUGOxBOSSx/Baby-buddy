@@ -4,6 +4,13 @@ const {
   withProjectBuildGradle,
 } = require('expo/config-plugins');
 
+const FIREBASE_MESSAGING_DEPENDENCY = 'com.google.firebase:firebase-messaging:25.0.1';
+
+const FIREBASE_IMPORTS = `import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.messaging.FirebaseMessaging`;
+
 const FIREBASE_INIT_HELPERS = `
   private fun readStringRes(name: String): String? {
     val resId = resources.getIdentifier(name, "string", packageName)
@@ -13,45 +20,30 @@ const FIREBASE_INIT_HELPERS = `
 
   private fun ensureFirebaseInitialized() {
     try {
-      val firebaseAppClass = Class.forName("com.google.firebase.FirebaseApp")
-      val getApps = firebaseAppClass.getMethod("getApps", android.content.Context::class.java)
-      val existing = getApps.invoke(null, this) as? List<*>
-      if (!existing.isNullOrEmpty()) return
+      if (FirebaseApp.getApps(this).isEmpty()) {
+        val appId = readStringRes("google_app_id")
+        val apiKey = readStringRes("google_api_key")
+        if (appId == null || apiKey == null) {
+          Log.w("BabyBuddyMX", "Firebase options are missing from generated resources")
+          return
+        }
 
-      val appId = readStringRes("google_app_id")
-      val apiKey = readStringRes("google_api_key")
-      if (appId == null || apiKey == null) {
-        android.util.Log.w("BabyBuddyMX", "Firebase options are missing from generated resources")
-        return
+        val builder = FirebaseOptions.Builder()
+          .setApplicationId(appId)
+          .setApiKey(apiKey)
+        readStringRes("gcm_defaultSenderId")?.let { builder.setGcmSenderId(it) }
+        readStringRes("project_id")?.let { builder.setProjectId(it) }
+        readStringRes("google_storage_bucket")?.let { builder.setStorageBucket(it) }
+        FirebaseApp.initializeApp(this, builder.build())
+        Log.i("BabyBuddyMX", "FirebaseApp initialized from generated resources")
       }
 
-      val senderId = readStringRes("gcm_defaultSenderId")
-      val projectId = readStringRes("project_id")
-      val storageBucket = readStringRes("google_storage_bucket")
-      val builderClass = Class.forName("com.google.firebase.FirebaseOptions" + Char(36) + "Builder")
-      val builder = builderClass.getDeclaredConstructor().newInstance()
-      builderClass.getMethod("setApplicationId", String::class.java).invoke(builder, appId)
-      builderClass.getMethod("setApiKey", String::class.java).invoke(builder, apiKey)
-      if (senderId != null) {
-        builderClass.getMethod("setGcmSenderId", String::class.java).invoke(builder, senderId)
-      }
-      if (projectId != null) {
-        builderClass.getMethod("setProjectId", String::class.java).invoke(builder, projectId)
-      }
-      if (storageBucket != null) {
-        builderClass.getMethod("setStorageBucket", String::class.java).invoke(builder, storageBucket)
-      }
-      val optionsClass = Class.forName("com.google.firebase.FirebaseOptions")
-      val options = builderClass.getMethod("build").invoke(builder)
-      firebaseAppClass
-        .getMethod("initializeApp", android.content.Context::class.java, optionsClass)
-        .invoke(null, this, options)
-      android.util.Log.i("BabyBuddyMX", "FirebaseApp initialized from generated resources")
+      FirebaseMessaging.getInstance().isAutoInitEnabled = true
     } catch (t: Throwable) {
-      android.util.Log.w("BabyBuddyMX", "ensureFirebaseInitialized failed: " + t.message, t)
+      Log.w("BabyBuddyMX", "ensureFirebaseInitialized failed: " + t.message, t)
     }
   }
-`
+`;
 
 /**
  * Adds com.google.gms:google-services classpath, applies the plugin
@@ -78,6 +70,12 @@ module.exports = function withOptionalGoogleServices(config) {
     if (cfg.modResults.language !== 'groovy') {
       return cfg;
     }
+    if (!cfg.modResults.contents.includes(FIREBASE_MESSAGING_DEPENDENCY)) {
+      cfg.modResults.contents = cfg.modResults.contents.replace(
+        /dependencies\s*\{/,
+        (match) => `${match}\n    implementation("${FIREBASE_MESSAGING_DEPENDENCY}")`,
+      );
+    }
     const marker = 'apply plugin: "com.google.gms.google-services"';
     if (!cfg.modResults.contents.includes(marker)) {
       cfg.modResults.contents = `${cfg.modResults.contents}\n\nif (file("google-services.json").exists()) {\n    apply plugin: "com.google.gms.google-services"\n}\n`;
@@ -96,10 +94,21 @@ module.exports = function withOptionalGoogleServices(config) {
         'super.onCreate()\n    ensureFirebaseInitialized()',
       );
     }
-    if (!contents.includes('private fun ensureFirebaseInitialized()')) {
+    if (!contents.includes('import com.google.firebase.FirebaseApp')) {
+      contents = contents.replace(
+        'import android.app.Application',
+        `import android.app.Application\n${FIREBASE_IMPORTS}`,
+      );
+    }
+    if (!contents.includes('FirebaseOptions.Builder()')) {
+      const helpersStart = contents.indexOf('  private fun readStringRes(');
       const lastBrace = contents.lastIndexOf('}');
-      if (lastBrace !== -1) {
-        contents = `${contents.slice(0, lastBrace)}${FIREBASE_INIT_HELPERS}\n}`;
+      if (helpersStart !== -1 && lastBrace > helpersStart) {
+        contents = `${contents.slice(0, helpersStart)}${FIREBASE_INIT_HELPERS.trim()}\n}`;
+      } else if (!contents.includes('private fun ensureFirebaseInitialized()')) {
+        if (lastBrace !== -1) {
+          contents = `${contents.slice(0, lastBrace)}${FIREBASE_INIT_HELPERS}\n}`;
+        }
       }
     }
     cfg.modResults.contents = contents;

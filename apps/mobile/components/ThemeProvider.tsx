@@ -1585,8 +1585,11 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
         familySync.pingChannelId,
       );
       if (!ping || ping.updatedByDevice === familySync.deviceId) return;
+      const pingMs = Date.parse(ping.updatedAtIso);
+      if (!Number.isFinite(pingMs)) return;
       const lastSynced = lastSyncedAtIsoRef.current;
-      if (!lastSynced || ping.updatedAtIso > lastSynced) {
+      const lastSyncedMs = lastSynced ? Date.parse(lastSynced) : Number.NaN;
+      if (!lastSynced || !Number.isFinite(lastSyncedMs) || pingMs > lastSyncedMs) {
         await pullFamilyRef.current();
       }
     } catch {
