@@ -22,6 +22,7 @@ import {
 import { GuideDisclaimerHeader } from '../../components/GuideDisclaimerHeader';
 import { MascotAvatar } from '../../components/MascotAvatar';
 import { PoopColorChart } from '../../components/PoopColorChart';
+import { ProUpgradeShortcut } from '../../components/ProUpgradeShortcut';
 import { StageSelector } from '../../components/StageSelector';
 import { useThemeContext } from '../../components/ThemeProvider';
 import { TriageBadge } from '../../components/TriageBadge';
@@ -151,6 +152,7 @@ export default function GuiasScreen() {
         style={{ backgroundColor: palette.bgPrimary }}
         contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 32 }}
       >
+        <ProUpgradeShortcut />
         <Pressable
           onPress={() => {
             setFocusedSlug(null);
@@ -350,6 +352,7 @@ export default function GuiasScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 32 }}
     >
+      <ProUpgradeShortcut />
       <View className="flex-row items-center justify-between gap-2">
         <View className="flex-row items-center gap-3 flex-1 min-w-0">
           <MascotAvatar variant="es_normal" size="md" />

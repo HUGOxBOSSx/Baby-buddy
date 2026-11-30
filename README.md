@@ -103,4 +103,5 @@ node e2e/run.mjs --tier=all
 - [Pruebas y validación](docs/05-pruebas-y-validacion.md)
 - [Validación en dispositivos](docs/06-validacion-dispositivos.md)
 - [Guía de lanzamiento (Play Store / App Store / Web)](docs/07-lanzamiento-playstore.md)
+- [Actualizaciones APK mediante GitHub Releases](docs/08-actualizaciones-apk-github.md)
 

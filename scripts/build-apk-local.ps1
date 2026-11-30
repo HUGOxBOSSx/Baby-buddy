@@ -10,6 +10,15 @@ $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $MobileDir = Join-Path $RepoRoot 'apps\mobile'
 $AndroidDir = Join-Path $MobileDir 'android'
 $OutDir = Join-Path $RepoRoot 'dist-apk'
+$DebugKeystorePath = Join-Path $AndroidDir 'app\debug.keystore'
+$DebugKeystoreBackup = Join-Path $env:TEMP 'baby-buddy-mx-debug.keystore'
+$DebugKeystoreBackedUp = $false
+
+# Conserva la firma debug local aunque se regenere el proyecto Android.
+if ($CleanPrebuild -and (Test-Path $DebugKeystorePath)) {
+  Copy-Item -Path $DebugKeystorePath -Destination $DebugKeystoreBackup -Force
+  $DebugKeystoreBackedUp = $true
+}
 
 # 1. Resolver JAVA_HOME y ANDROID_HOME si la sesión actual no los ha recargado
 if (-not $env:JAVA_HOME -or -not (Test-Path (Join-Path $env:JAVA_HOME 'bin\java.exe'))) {
@@ -84,6 +93,11 @@ if ($CleanPrebuild -or -not (Test-Path (Join-Path $AndroidDir 'gradlew.bat'))) {
     if ($LASTEXITCODE -ne 0) { throw 'Falló expo prebuild.' }
   } finally {
     Pop-Location
+  }
+  if ($DebugKeystoreBackedUp) {
+    Copy-Item -Path $DebugKeystoreBackup -Destination $DebugKeystorePath -Force
+    Remove-Item -Force $DebugKeystoreBackup -ErrorAction SilentlyContinue
+    Write-Host '✓ Firma debug local preservada después del prebuild.' -ForegroundColor DarkGray
   }
 } else {
   Write-Host 'Reutilizando apps/mobile/android existente (usa -CleanPrebuild si cambiaste plugins nativos).' -ForegroundColor DarkGray

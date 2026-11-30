@@ -12,6 +12,8 @@ import {
 } from '@baby-buddy/core';
 import { AccountDeletionDialog } from '@/components/AccountDeletionDialog';
 import { ChildProfileEditor } from '@/components/ChildProfileEditor';
+import { ProPlanSection } from '@/components/ProPlanSection';
+import { ProUpgradeShortcut } from '@/components/ProUpgradeShortcut';
 import { SimulatedAdBanner } from '@/components/SimulatedAdBanner';
 import { useAppState } from '@/components/ThemeProvider';
 
@@ -103,6 +105,7 @@ export function ConfiguracionView() {
 
   return (
     <div className="space-y-6">
+      <ProUpgradeShortcut />
       <header className="space-y-0.5">
         <h1 className="text-xl font-bold text-ink-primary sm:text-2xl">
           Configuraciones
@@ -115,7 +118,10 @@ export function ConfiguracionView() {
       {/* 1. Registro y perfiles del bebé */}
       <ChildProfileEditor />
 
-      {/* 2. Horario automático de Modo nocturno */}
+      {/* 2. Plan Pro */}
+      <ProPlanSection />
+
+      {/* 3. Horario automático de Modo nocturno */}
       <section className="rounded-2xl border border-border-subtle bg-bg-card p-5 space-y-4 shadow-sm">
         <div className="space-y-1">
           <h2 className="text-base font-bold text-ink-primary">

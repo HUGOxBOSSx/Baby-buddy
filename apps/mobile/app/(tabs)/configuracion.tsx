@@ -7,11 +7,14 @@ import {
   formatMxnPrice,
   isValidHouseholdCode,
 } from '@baby-buddy/core';
-import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { AccountDeletionSheet } from '../../components/AccountDeletionSheet';
 import { ChildProfileEditor } from '../../components/ChildProfileEditor';
 import { MascotAvatar } from '../../components/MascotAvatar';
+import { ProDetailsModal } from '../../components/ProDetailsModal';
+import { ProUpgradeShortcut } from '../../components/ProUpgradeShortcut';
 import { SimulatedAdBanner } from '../../components/SimulatedAdBanner';
 import { useThemeContext } from '../../components/ThemeProvider';
 import { isUnsupportedInCurrentExpoRuntime } from '../../lib/notifications';
@@ -29,6 +32,9 @@ import {
 } from '../../lib/localAdapter';
 
 export default function ConfiguracionScreen() {
+  const { focus } = useLocalSearchParams<{ readonly focus?: string }>();
+  const scrollRef = useRef<ScrollView>(null);
+  const [planSectionY, setPlanSectionY] = useState<number | null>(null);
   const {
     palette,
     snapshotSummary,
@@ -76,6 +82,18 @@ export default function ConfiguracionScreen() {
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [showProDetails, setShowProDetails] = useState(false);
+
+  useEffect(() => {
+    if (focus !== 'pro' || planSectionY === null) return;
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, planSectionY - 12),
+        animated: true,
+      });
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [focus, planSectionY]);
 
   const supabaseHealth = offlineSupabaseStub.getStatus();
   const geminiHealth = offlineGeminiStub.getStatus();
@@ -133,10 +151,12 @@ export default function ConfiguracionScreen() {
 
   return (
     <ScrollView
+      ref={scrollRef}
       className="flex-1"
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 32 }}
     >
+      <ProUpgradeShortcut />
       <View className="flex-row items-center gap-3">
         <MascotAvatar variant="config" size="md" />
         <View className="flex-1 gap-0.5">
@@ -255,6 +275,7 @@ export default function ConfiguracionScreen() {
 
       {/* 3. Tu plan actual */}
       <View
+        onLayout={(event) => setPlanSectionY(event.nativeEvent.layout.y)}
         className="rounded-2xl border p-4 gap-3"
         style={{
           backgroundColor: palette.bgCard,
@@ -296,19 +317,34 @@ export default function ConfiguracionScreen() {
             : `Gratis siempre: Registro diario, ¿Es normal?, Ropa y Clima, Salud y Urgencias 911. Sube a Pro desde ${formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes o ${formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)}/año (${PRO_PRICING_MXN.annual.badgeMx}).`}
         </Text>
         {isPro ? (
-          <Pressable
-            onPress={revertToFreePlan}
-            className="rounded-xl border px-3 py-2.5 items-center justify-center"
-            style={{
-              minHeight: MIN_TOUCH_TARGET_PX,
-              backgroundColor: palette.bgElevated,
-              borderColor: palette.borderInteractive,
-            }}
-          >
-            <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
-              Cambiar a Plan Gratuito (prueba)
-            </Text>
-          </Pressable>
+          <View className="gap-2">
+            <Pressable
+              onPress={revertToFreePlan}
+              className="rounded-xl border px-3 py-2.5 items-center justify-center"
+              style={{
+                minHeight: MIN_TOUCH_TARGET_PX,
+                backgroundColor: palette.bgElevated,
+                borderColor: palette.borderInteractive,
+              }}
+            >
+              <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
+                Cambiar a Plan Gratuito (prueba)
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setShowProDetails(true)}
+              className="rounded-xl border px-3 py-2.5 items-center justify-center"
+              style={{
+                minHeight: MIN_TOUCH_TARGET_PX,
+                backgroundColor: palette.brandSurface,
+                borderColor: palette.brandPrimary,
+              }}
+            >
+              <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                Saber más
+              </Text>
+            </Pressable>
+          </View>
         ) : (
           <View className="gap-2">
             <Pressable
@@ -320,6 +356,19 @@ export default function ConfiguracionScreen() {
             >
               <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
                 Mejorar a Plan Pro · {formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setShowProDetails(true)}
+              className="rounded-xl border px-3 py-2.5 items-center justify-center"
+              style={{
+                minHeight: MIN_TOUCH_TARGET_PX,
+                backgroundColor: palette.brandSurface,
+                borderColor: palette.brandPrimary,
+              }}
+            >
+              <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                Saber más
               </Text>
             </Pressable>
             <Pressable
@@ -1106,6 +1155,17 @@ export default function ConfiguracionScreen() {
       <AccountDeletionSheet
         visible={deletionSheetVisible}
         onClose={() => setDeletionSheetVisible(false)}
+      />
+
+      <ProDetailsModal
+        visible={showProDetails}
+        onClose={() => setShowProDetails(false)}
+        onUpgrade={() => {
+          setShowProDetails(false);
+          openPaywall(
+            'Elige el plan que prefieras y activa todas las mejoras de Pro.',
+          );
+        }}
       />
     </ScrollView>
   );

@@ -32,6 +32,7 @@ import { SelectedLayersPreview } from '../../components/ClothingGarmentVisual';
 import { GarmentTogGuideModal } from '../../components/GarmentTogGuideModal';
 import { GuideDisclaimerHeader } from '../../components/GuideDisclaimerHeader';
 import { MascotAvatar } from '../../components/MascotAvatar';
+import { ProUpgradeShortcut } from '../../components/ProUpgradeShortcut';
 import { StageSelector } from '../../components/StageSelector';
 import { getCurrentDeviceCoords } from '../../lib/location';
 import {
@@ -339,6 +340,7 @@ export default function RopaYClimaScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 32 }}
     >
+      <ProUpgradeShortcut />
       {/* Encabezado estándar con Baby Buddy */}
       <View className="flex-row items-center gap-3">
         <MascotAvatar variant="clima" size="md" />

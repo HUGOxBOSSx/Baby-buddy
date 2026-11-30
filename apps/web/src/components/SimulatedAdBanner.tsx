@@ -29,7 +29,7 @@ export function SimulatedAdBanner({
   readonly inlinePreview?: boolean;
 }) {
   const pathname = usePathname() ?? '/';
-  const { adPreview, setAdPreview } = useAppState();
+  const { adPreview, setAdPreview, isPro } = useAppState();
   const [sampleIndex, setSampleIndex] = useState(0);
 
   if (!adPreview.enabled) {
@@ -50,8 +50,9 @@ export function SimulatedAdBanner({
         : new Date().getHours();
 
   const surface = inlinePreview ? 'daily_log' : resolveSurface(pathname);
+  const effectivePlan = isPro ? 'pro' : adPreview.plan;
   const allowed = isAdBannerAllowed({
-    plan: adPreview.plan,
+    plan: effectivePlan,
     surface,
     localHour,
   });
@@ -59,7 +60,7 @@ export function SimulatedAdBanner({
   if (!allowed) {
     if (!inlinePreview) return null;
     const reason =
-      adPreview.plan === 'pro'
+      effectivePlan === 'pro'
         ? 'Oculto automáticamente en Plan Pro.'
         : 'Oculto automáticamente por horario nocturno fijo (22:00–06:00 h).';
     return (

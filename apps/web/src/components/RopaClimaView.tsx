@@ -35,6 +35,7 @@ import {
 } from '@/components/ClothingGarmentVisual';
 import { GarmentTogGuideModal } from '@/components/GarmentTogGuideModal';
 import { PhoneCallIcon } from '@/components/Icons';
+import { ProUpgradeShortcut } from '@/components/ProUpgradeShortcut';
 import { StageSelector } from '@/components/StageSelector';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useAppState } from '@/components/ThemeProvider';
@@ -320,6 +321,7 @@ export function RopaClimaView() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
+      <ProUpgradeShortcut />
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           <h1 className="text-xl font-bold text-ink-primary sm:text-2xl">

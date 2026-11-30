@@ -10,6 +10,7 @@ import {
   SupabaseCloudSyncAdapter,
   SupabaseSyncError,
   createChildProfileSummary,
+  createDefaultEntitlement,
   enqueueSyncMutation,
   exportFamilyBackupJson,
   generateDeviceId,
@@ -26,6 +27,7 @@ import {
   parseActiveFeedTimer,
   parseDailyLogEntries,
   parseFamilyBackupJson,
+  parseEntitlement,
   parseFamilySyncSession,
   parseHealthLogState,
   parseSyncQueue,
@@ -37,6 +39,7 @@ import {
   type ChildSex,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type EntitlementState,
   type FamilyBackupPayloadV1,
   type FamilySyncSession,
   type FamilySyncStatus,
@@ -169,6 +172,7 @@ export interface LocalAppSnapshot {
   readonly familySyncStatus: FamilySyncStatus;
   readonly familySyncErrorMx: string | null;
   readonly cloudSyncConfigured: boolean;
+  readonly entitlement: EntitlementState;
   readonly snapshotSummary: StoredSnapshotSummary;
   readonly statusMessage: string;
   readonly lastDeletionResult: AccountDeletionResult | null;
@@ -190,6 +194,7 @@ export const SERVER_APP_SNAPSHOT: LocalAppSnapshot = {
   familySyncStatus: supabaseSyncConfig.enabled ? 'idle' : 'local_only',
   familySyncErrorMx: null,
   cloudSyncConfigured: supabaseSyncConfig.enabled,
+  entitlement: createDefaultEntitlement(),
   snapshotSummary: {
     hasActiveProfile: false,
     onboardingAccepted: false,
@@ -374,6 +379,9 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
   const rawFamilySync = browserStorage.getItemSync(
     LOCAL_STORAGE_KEYS.familySync,
   );
+  const rawEntitlement = browserStorage.getItemSync(
+    LOCAL_STORAGE_KEYS.entitlement,
+  );
   const ownedKeys = browserStorage
     .keysSync()
     .filter((k) => k.startsWith(LOCAL_STORAGE_PREFIX))
@@ -395,6 +403,7 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
     rawActiveChildId ?? '',
     rawSyncQueue ?? '',
     rawFamilySync ?? '',
+    rawEntitlement ?? '',
     transientFamilySyncStatus,
     transientFamilySyncErrorMx ?? '',
     ownedKeys.join(','),
@@ -489,6 +498,7 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
     familySyncStatus: effectiveSyncStatus,
     familySyncErrorMx: transientFamilySyncErrorMx,
     cloudSyncConfigured: supabaseSyncConfig.enabled,
+    entitlement: parseEntitlement(rawEntitlement),
     snapshotSummary: {
       hasActiveProfile: rawProfile !== null && rawProfile.trim().length > 0,
       onboardingAccepted,
@@ -500,6 +510,14 @@ export function getLocalAppSnapshot(): LocalAppSnapshot {
   };
   lastSnapshotSignature = signature;
   return cachedSnapshot;
+}
+
+export function setStoredEntitlement(state: EntitlementState): void {
+  browserStorage.setItemSync(
+    LOCAL_STORAGE_KEYS.entitlement,
+    JSON.stringify(state),
+  );
+  notifyLocalStoreChange();
 }
 
 export function setStoredThemeMode(mode: ThemeMode): void {

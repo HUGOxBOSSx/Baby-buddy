@@ -338,7 +338,7 @@ export function verifyEthicalCompliance(): void {
 }
 
 const ACTIVE_SLEEP_KEY = `${LOCAL_STORAGE_PREFIX}active_sleep_start_ms`;
-const ENTITLEMENT_KEY = `${LOCAL_STORAGE_PREFIX}entitlement_v1`;
+const ENTITLEMENT_KEY = LOCAL_STORAGE_KEYS.entitlement;
 
 export async function loadPersistedEntitlement(): Promise<EntitlementState> {
   const raw = await mobileStorage.getItem(ENTITLEMENT_KEY);

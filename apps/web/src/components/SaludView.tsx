@@ -2,10 +2,12 @@
 
 import { HealthJournalPanel } from '@/components/HealthJournalPanel';
 import { MascotAvatar } from '@/components/MascotAvatar';
+import { ProUpgradeShortcut } from '@/components/ProUpgradeShortcut';
 
 export function SaludView() {
   return (
     <div className="space-y-6">
+      <ProUpgradeShortcut />
       <header className="flex items-center gap-3">
         <MascotAvatar variant="salud" size="md" />
         <div className="min-w-0 flex-1 space-y-0.5">

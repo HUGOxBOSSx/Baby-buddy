@@ -57,3 +57,4 @@
 - [ ] Despliegue web estático/producción (por ejemplo Vercel) validado con `npm run build:web`.
 - [ ] Generación de iconos finales (`icon.png`, `adaptive-icon.png`, `splash-icon.png`) y capturas para ficha de tienda en `apps/mobile`.
 - [ ] Al integrar sincronización multi-cuidador y facturación en Hito 7, respetar `CloudSyncPort` y `isAdBannerAllowed` / `canAccessSurface` sin bloquear el 911 ni vender datos.
+- [ ] Para distribuir una APK fuera de Google Play y activar “Buscar actualizaciones”, seguir [Actualizaciones APK mediante GitHub Releases](08-actualizaciones-apk-github.md).

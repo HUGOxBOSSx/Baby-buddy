@@ -20,6 +20,7 @@ import {
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
 import { MascotAvatar } from '@/components/MascotAvatar';
 import { OnboardingGate } from '@/components/OnboardingGate';
+import { ProPaywallModal } from '@/components/ProPaywallModal';
 import { SimulatedAdBanner } from '@/components/SimulatedAdBanner';
 import { useAppState } from '@/components/ThemeProvider';
 
@@ -306,6 +307,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           </button>
         </nav>
       </div>
+
+      <ProPaywallModal />
     </div>
   );
 }

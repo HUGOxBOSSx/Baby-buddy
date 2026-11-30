@@ -3,6 +3,7 @@
 import { STAGE_OVERVIEWS } from '@baby-buddy/content';
 import { DailyLogPanel } from '@/components/DailyLogPanel';
 import { MascotAvatar } from '@/components/MascotAvatar';
+import { ProUpgradeShortcut } from '@/components/ProUpgradeShortcut';
 import { StageSelector } from '@/components/StageSelector';
 import { useAppState } from '@/components/ThemeProvider';
 
@@ -11,6 +12,7 @@ export function HoyView() {
 
   return (
     <div className="space-y-6">
+      <ProUpgradeShortcut />
       <header
         className="flex items-center gap-3"
         title={STAGE_OVERVIEWS[activeStageId].headlineMx}

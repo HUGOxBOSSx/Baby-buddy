@@ -15,6 +15,7 @@ import {
 } from '@baby-buddy/content';
 import { MascotAvatar } from '@/components/MascotAvatar';
 import { PoopColorChart } from '@/components/PoopColorChart';
+import { ProUpgradeShortcut } from '@/components/ProUpgradeShortcut';
 import { StageSelector } from '@/components/StageSelector';
 import { useAppState } from '@/components/ThemeProvider';
 import { TriageBadge } from '@/components/TriageBadge';
@@ -107,6 +108,7 @@ export function GuiasView() {
 
   return (
     <div className="space-y-5">
+      <ProUpgradeShortcut />
       <header className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <MascotAvatar variant="es_normal" size="md" />

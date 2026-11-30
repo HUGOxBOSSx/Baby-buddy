@@ -17,6 +17,7 @@ export const LOCAL_STORAGE_KEYS = {
   healthState: 'baby_buddy_mx:health_state',
   syncQueue: 'baby_buddy_mx:sync_queue',
   familySync: 'baby_buddy_mx:family_sync',
+  entitlement: 'baby_buddy_mx:entitlement_v1',
 } as const;
 
 export interface AccountDeletionRequest {

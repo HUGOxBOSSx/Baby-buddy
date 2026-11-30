@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AD_QUIET_HOURS_LOCAL,
   ALWAYS_FREE_SURFACES,
+  PRO_BENEFIT_DETAILS_MX,
   PRO_PRICING_MXN,
   canAccessSurface,
   createDefaultEntitlement,
@@ -64,12 +65,24 @@ describe('monetization & ethical ad-window policy', () => {
     }
   });
 
-  it('defines $69 MXN monthly and discounted annual Pro pricing', () => {
-    expect(PRO_PRICING_MXN.monthly.priceMxn).toBe(69);
-    expect(PRO_PRICING_MXN.annual.priceMxn).toBe(549);
+  it('defines $49 MXN monthly and discounted annual Pro pricing', () => {
+    expect(PRO_PRICING_MXN.monthly.priceMxn).toBe(49);
+    expect(PRO_PRICING_MXN.annual.priceMxn).toBe(388);
+    expect(PRO_PRICING_MXN.annual.equivalentMonthlyMxn).toBe(32);
     expect(PRO_PRICING_MXN.annual.savingsPercent).toBeGreaterThan(30);
-    expect(formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)).toBe('$69 MXN');
-    expect(formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)).toBe('$549 MXN');
+    expect(formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)).toBe('$49 MXN');
+    expect(formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)).toBe('$388 MXN');
+  });
+
+  it('keeps Pro benefit detail identifiers unique and complete', () => {
+    const ids = PRO_BENEFIT_DETAILS_MX.map((benefit) => benefit.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(5);
+    for (const benefit of PRO_BENEFIT_DETAILS_MX) {
+      expect(benefit.titleMx.length).toBeGreaterThan(8);
+      expect(benefit.summaryMx.length).toBeGreaterThan(12);
+      expect(benefit.exampleMx.length).toBeGreaterThan(20);
+    }
   });
 
   it('creates and parses EntitlementState safely', () => {

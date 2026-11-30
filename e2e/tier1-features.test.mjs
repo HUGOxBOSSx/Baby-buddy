@@ -777,3 +777,44 @@ test('T1-F10-05: apps/mobile contains zero ad SDKs, zero paywalls on 911, and ze
     assert.deepEqual(findEthicalViolations(f.content), [], `Mobile ethical violation in ${f.relPath}`);
   }
 });
+
+test('T1-F11-01: web and mobile expose the Pro shortcut in every main screen and route it to Config', { skip: SKIP_APP_REASON }, () => {
+  const webComponents = path.join(ROOT_DIR, 'apps', 'web', 'src', 'components');
+  for (const file of ['HoyView.tsx', 'RopaClimaView.tsx', 'SaludView.tsx', 'GuiasView.tsx', 'ConfiguracionView.tsx']) {
+    assert.match(readTextSafe(path.join(webComponents, file)), /ProUpgradeShortcut/, `Missing web Pro shortcut in ${file}`);
+  }
+  const webGuide = readTextSafe(path.join(ROOT_DIR, 'apps', 'web', 'src', 'app', 'guias', '[slug]', 'page.tsx'));
+  assert.match(webGuide, /ProUpgradeShortcut/);
+  const webShortcut = readTextSafe(path.join(webComponents, 'ProUpgradeShortcut.tsx'));
+  assert.match(webShortcut, /\/configuracion#plan-pro/);
+
+  const tabsDir = path.join(ROOT_DIR, 'apps', 'mobile', 'app', '(tabs)');
+  for (const file of ['index.tsx', 'ropa-y-clima.tsx', 'salud.tsx', 'guias.tsx', 'configuracion.tsx']) {
+    assert.match(readTextSafe(path.join(tabsDir, file)), /ProUpgradeShortcut/, `Missing mobile Pro shortcut in ${file}`);
+  }
+  const mobileShortcut = readTextSafe(path.join(ROOT_DIR, 'apps', 'mobile', 'components', 'ProUpgradeShortcut.tsx'));
+  assert.match(mobileShortcut, /focus:\s*'pro'/);
+  assert.match(mobileShortcut, /configuracion/);
+});
+
+test('T1-F11-02: Pro plan card, visual details modal, updated pricing, and local web activation are wired', { skip: SKIP_APP_REASON }, () => {
+  const webPlan = readTextSafe(path.join(ROOT_DIR, 'apps', 'web', 'src', 'components', 'ProPlanSection.tsx'));
+  assert.match(webPlan, /id="plan-pro"/);
+  assert.match(webPlan, /Saber más/);
+  assert.match(webPlan, /ProDetailsDialog/);
+  const webDetails = readTextSafe(path.join(ROOT_DIR, 'apps', 'web', 'src', 'components', 'ProDetailsDialog.tsx'));
+  assert.match(webDetails, /PRO_BENEFIT_DETAILS_MX/);
+  assert.match(webDetails, /role="dialog"|<dialog/);
+  const webProvider = readTextSafe(path.join(ROOT_DIR, 'apps', 'web', 'src', 'components', 'ThemeProvider.tsx'));
+  assert.match(webProvider, /activateProPreview/);
+  assert.match(webProvider, /setStoredEntitlement/);
+
+  const mobileConfig = readTextSafe(path.join(ROOT_DIR, 'apps', 'mobile', 'app', '(tabs)', 'configuracion.tsx'));
+  assert.match(mobileConfig, /Saber más/);
+  assert.match(mobileConfig, /ProDetailsModal/);
+  assert.match(mobileConfig, /focus !== 'pro'/);
+  const monetization = readTextSafe(path.join(ROOT_DIR, 'packages', 'core', 'src', 'compliance', 'monetization.ts'));
+  assert.match(monetization, /priceMxn:\s*49/);
+  assert.match(monetization, /priceMxn:\s*388/);
+  assert.match(monetization, /equivalentMonthlyMxn:\s*32/);
+});

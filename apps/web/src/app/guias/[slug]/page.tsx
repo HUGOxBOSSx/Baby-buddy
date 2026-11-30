@@ -10,6 +10,7 @@ import {
 import { ClinicalMetadataBlock } from '@/components/ClinicalMetadataBlock';
 import { GuideDisclaimerHeader } from '@/components/GuideDisclaimerHeader';
 import { PhoneCallIcon } from '@/components/Icons';
+import { ProUpgradeShortcut } from '@/components/ProUpgradeShortcut';
 import { TriageBadge } from '@/components/TriageBadge';
 
 export function generateStaticParams() {
@@ -58,6 +59,7 @@ export default async function GuideDetailPage({
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
+      <ProUpgradeShortcut />
       <Link
         href="/guias"
         className="inline-flex min-h-12 items-center rounded-xl border border-border-interactive bg-bg-elevated px-4 py-2 text-xs font-bold text-brand-text"

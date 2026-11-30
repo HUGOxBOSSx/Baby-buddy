@@ -108,29 +108,77 @@ export const PRO_PRICING_MXN: Readonly<Record<BillingCycle, ProPlanOption>> = {
   monthly: {
     cycle: 'monthly',
     productId: 'bbmx_pro_monthly',
-    priceMxn: 69,
-    equivalentMonthlyMxn: 69,
+    priceMxn: 49,
+    equivalentMonthlyMxn: 49,
     savingsPercent: 0,
     labelMx: 'Mensual',
   },
   annual: {
     cycle: 'annual',
     productId: 'bbmx_pro_annual',
-    priceMxn: 549,
-    equivalentMonthlyMxn: 46,
+    priceMxn: 388,
+    equivalentMonthlyMxn: 32,
     savingsPercent: 34,
     labelMx: 'Anual',
     badgeMx: 'Ahorra 34%',
   },
 };
 
-export const PRO_BENEFITS_MX: readonly string[] = [
-  'Familia en tiempo real entre mamá, papá y cuidadores.',
-  'Cronómetros compartidos y alertas aunque la app esté cerrada.',
-  'Guías avanzadas paso a paso por etapa y rutinas prácticas.',
-  'Sin anuncios en ningún horario ni pantalla.',
-  'Respaldo automático seguro en la nube.',
-];
+export type ProBenefitId =
+  | 'family_sync'
+  | 'shared_timers'
+  | 'advanced_guides'
+  | 'no_ads'
+  | 'cloud_backup';
+
+export interface ProBenefitDetailMx {
+  readonly id: ProBenefitId;
+  readonly titleMx: string;
+  readonly summaryMx: string;
+  readonly exampleMx: string;
+}
+
+export const PRO_BENEFIT_DETAILS_MX: readonly ProBenefitDetailMx[] = [
+  {
+    id: 'family_sync',
+    titleMx: 'Familia conectada en tiempo real',
+    summaryMx: 'Familia en tiempo real entre mamá, papá y cuidadores.',
+    exampleMx:
+      'Mamá inicia una toma → Papá ve el cronómetro y el registro al instante.',
+  },
+  {
+    id: 'shared_timers',
+    titleMx: 'Cronómetros y alertas compartidas',
+    summaryMx:
+      'Cronómetros compartidos y alertas aunque la app esté cerrada.',
+    exampleMx:
+      'Una siesta activa en un dispositivo aparece también en los demás.',
+  },
+  {
+    id: 'advanced_guides',
+    titleMx: 'Guías avanzadas, paso a paso',
+    summaryMx: 'Guías avanzadas paso a paso por etapa y rutinas prácticas.',
+    exampleMx:
+      'De una respuesta breve a pasos claros, ejemplos y rutinas por edad.',
+  },
+  {
+    id: 'no_ads',
+    titleMx: 'Experiencia sin anuncios',
+    summaryMx: 'Sin anuncios en ningún horario ni pantalla.',
+    exampleMx:
+      'Más espacio para lo importante: tu bebé, tus registros y tu familia.',
+  },
+  {
+    id: 'cloud_backup',
+    titleMx: 'Respaldo seguro en la nube',
+    summaryMx: 'Respaldo automático seguro en la nube.',
+    exampleMx:
+      'Tus perfiles y registros protegidos para recuperarlos cuando los necesites.',
+  },
+] as const;
+
+export const PRO_BENEFITS_MX: readonly string[] =
+  PRO_BENEFIT_DETAILS_MX.map((benefit) => benefit.summaryMx);
 
 export interface EntitlementState {
   readonly plan: PlanTier;

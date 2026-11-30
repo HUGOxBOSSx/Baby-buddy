@@ -14,14 +14,18 @@ import {
 import {
   computeLocalRemindersMx,
   computeTimerElapsedSec,
+  createDefaultEntitlement,
   formatTimerClock,
   resolveDateRangePreset,
   summarizeDailyLog,
+  verifyAdminProCode,
   type AccountDeletionResult,
   type ActiveFeedTimer,
+  type BillingCycle,
   type ChildProfileSummary,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type EntitlementState,
   type FamilySyncSession,
   type FamilySyncStatus,
   type GrowthLogEntry,
@@ -76,6 +80,7 @@ import {
   selectStoredChildProfile,
   setStoredActiveStageId,
   setStoredCaregiverName,
+  setStoredEntitlement,
   setStoredThemeMode,
   setStoredThemeSchedule,
   startStoredFeedTimer,
@@ -105,6 +110,18 @@ export interface AppStateContextValue {
   readonly familySyncStatus: FamilySyncStatus;
   readonly familySyncErrorMx: string | null;
   readonly cloudSyncConfigured: boolean;
+  readonly entitlement: EntitlementState;
+  readonly isPro: boolean;
+  readonly activateProPreview: (cycle: BillingCycle) => void;
+  readonly redeemAdminProCode: (code: string) => {
+    readonly ok: boolean;
+    readonly messageMx: string;
+  };
+  readonly revertToFreePlan: () => void;
+  readonly paywallVisible: boolean;
+  readonly paywallContextMx: string | null;
+  readonly openPaywall: (contextMx?: string) => void;
+  readonly closePaywall: () => void;
   readonly setCaregiverName: (nameMx: string) => void;
   readonly createFamilyHousehold: () => Promise<{
     readonly ok: boolean;
@@ -182,6 +199,8 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     plan: 'free',
     hourMode: 'day_14',
   });
+  const [paywallVisible, setPaywallVisible] = useState(false);
+  const [paywallContextMx, setPaywallContextMx] = useState<string | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationPermission, setNotificationPermission] =
     useState<WebNotificationPermissionState>('default');
@@ -421,6 +440,67 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     snapshot.familySync.deviceId,
   ]);
 
+  const isPro = snapshot.entitlement.plan === 'pro';
+  const effectiveAdPreview = useMemo<AdPreviewConfig>(
+    () => (isPro ? { ...adPreview, plan: 'pro' } : adPreview),
+    [adPreview, isPro],
+  );
+
+  const activateProPreview = useCallback((cycle: BillingCycle) => {
+    const next: EntitlementState = {
+      plan: 'pro',
+      billingCycle: cycle,
+      source: 'beta_preview',
+      updatedAtIso: new Date().toISOString(),
+    };
+    setStoredEntitlement(next);
+    setAdPreview((previous) => ({ ...previous, plan: 'pro' }));
+    setPaywallVisible(false);
+    setPaywallContextMx(null);
+  }, []);
+
+  const redeemAdminProCode = useCallback(
+    (rawCode: string): { readonly ok: boolean; readonly messageMx: string } => {
+      const extraCode = process.env.NEXT_PUBLIC_ADMIN_PRO_CODE ?? null;
+      if (!verifyAdminProCode(rawCode, extraCode)) {
+        return {
+          ok: false,
+          messageMx: 'Código no válido. Verifica e intenta de nuevo.',
+        };
+      }
+      const next: EntitlementState = {
+        plan: 'pro',
+        billingCycle: 'annual',
+        source: 'admin_code',
+        updatedAtIso: new Date().toISOString(),
+      };
+      setStoredEntitlement(next);
+      setAdPreview((previous) => ({ ...previous, plan: 'pro' }));
+      setPaywallVisible(false);
+      setPaywallContextMx(null);
+      return {
+        ok: true,
+        messageMx: '✓ Plan Pro activado con código de invitado.',
+      };
+    },
+    [],
+  );
+
+  const revertToFreePlan = useCallback(() => {
+    setStoredEntitlement(createDefaultEntitlement(new Date().toISOString()));
+    setAdPreview((previous) => ({ ...previous, plan: 'free' }));
+  }, []);
+
+  const openPaywall = useCallback((contextMx?: string) => {
+    setPaywallContextMx(contextMx ?? null);
+    setPaywallVisible(true);
+  }, []);
+
+  const closePaywall = useCallback(() => {
+    setPaywallVisible(false);
+    setPaywallContextMx(null);
+  }, []);
+
   const value = useMemo<AppStateContextValue>(
     () => ({
       themeMode: snapshot.themeMode,
@@ -438,6 +518,15 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       familySyncStatus: snapshot.familySyncStatus,
       familySyncErrorMx: snapshot.familySyncErrorMx,
       cloudSyncConfigured: snapshot.cloudSyncConfigured,
+      entitlement: snapshot.entitlement,
+      isPro,
+      activateProPreview,
+      redeemAdminProCode,
+      revertToFreePlan,
+      paywallVisible,
+      paywallContextMx,
+      openPaywall,
+      closePaywall,
       setCaregiverName: setStoredCaregiverName,
       createFamilyHousehold: createStoredFamilyHousehold,
       joinFamilyHousehold: joinStoredFamilyHousehold,
@@ -475,7 +564,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       toggleMilestoneCompleted: toggleStoredMilestoneCompleted,
       exportFamilyBackup: exportStoredFamilyBackup,
       importFamilyBackup: importStoredFamilyBackup,
-      adPreview,
+      adPreview: effectiveAdPreview,
       setAdPreview,
       notificationsEnabled,
       notificationPermission,
@@ -484,7 +573,15 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     }),
     [
       snapshot,
-      adPreview,
+      effectiveAdPreview,
+      isPro,
+      activateProPreview,
+      redeemAdminProCode,
+      revertToFreePlan,
+      paywallVisible,
+      paywallContextMx,
+      openPaywall,
+      closePaywall,
       notificationsEnabled,
       notificationPermission,
       enableNotifications,

@@ -1,6 +1,7 @@
 import { ScrollView, Text, View } from 'react-native';
 import { HealthJournalPanel } from '../../components/HealthJournalPanel';
 import { MascotAvatar } from '../../components/MascotAvatar';
+import { ProUpgradeShortcut } from '../../components/ProUpgradeShortcut';
 import { useThemeContext } from '../../components/ThemeProvider';
 
 export default function SaludScreen() {
@@ -12,6 +13,7 @@ export default function SaludScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 32 }}
     >
+      <ProUpgradeShortcut />
       <View className="flex-row items-center gap-3">
         <MascotAvatar variant="salud" size="md" />
         <View className="flex-1 min-w-0 gap-0.5">
