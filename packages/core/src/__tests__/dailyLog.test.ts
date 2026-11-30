@@ -140,6 +140,11 @@ describe('dailyLog domain', () => {
     };
     expect(computeTimerElapsedSec(paused, 999_999)).toBe(125);
     expect(formatTimerClock(125)).toBe('02:05');
+
+    expect(formatTimerClock(3599)).toBe('59:59');
+    expect(formatTimerClock(3600)).toBe('1:00:00');
+    expect(formatTimerClock(3661)).toBe('1:01:01');
+    expect(formatTimerClock(2 * 3600 + 7 * 60 + 6)).toBe('2:07:06');
   });
 
   it('summarizes sleep entries and computes wake window guidance', () => {

@@ -481,10 +481,16 @@ export function computeTimerElapsedSec(
 }
 
 export function formatTimerClock(totalSec: number): string {
-  const safe = Math.max(0, Math.floor(totalSec));
-  const mins = Math.floor(safe / 60);
+  const safe = Math.max(
+    0,
+    Math.floor(Number.isFinite(totalSec) ? totalSec : 0),
+  );
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
   const secs = safe % 60;
-  return `${pad2(mins)}:${pad2(secs)}`;
+  return hours > 0
+    ? `${hours}:${pad2(mins)}:${pad2(secs)}`
+    : `${pad2(mins)}:${pad2(secs)}`;
 }
 
 export function parseDailyLogEntries(
