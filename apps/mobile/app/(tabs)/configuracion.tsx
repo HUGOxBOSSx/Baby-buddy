@@ -1,8 +1,10 @@
 import {
   MIN_TOUCH_TARGET_PX,
+  PRO_PRICING_MXN,
   STAGE_SPECS,
   decodeFamilyBabyCode,
   encodeFamilyBabyCode,
+  formatMxnPrice,
   isValidHouseholdCode,
 } from '@baby-buddy/core';
 import { useState } from 'react';
@@ -49,6 +51,11 @@ export default function ConfiguracionScreen() {
     importFamilyBackup,
     adPreview,
     setAdPreview,
+    entitlement,
+    isPro,
+    canAccess,
+    openPaywall,
+    revertToFreePlan,
     notificationsEnabled,
     enableNotifications,
     disableNotifications,
@@ -239,7 +246,72 @@ export default function ConfiguracionScreen() {
         </View>
       </View>
 
-      {/* 3. Compartir y sincronización familiar */}
+      {/* 3. Tu plan actual */}
+      <View
+        className="rounded-2xl border p-4 gap-3"
+        style={{
+          backgroundColor: palette.bgCard,
+          borderColor: isPro ? palette.brandPrimary : palette.borderInteractive,
+        }}
+      >
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
+            Tu plan actual
+          </Text>
+          <View
+            className="rounded-full border px-2.5 py-1"
+            style={{
+              backgroundColor: isPro ? palette.brandPrimary : palette.bgElevated,
+              borderColor: isPro ? palette.brandPrimary : palette.borderInteractive,
+            }}
+          >
+            <Text
+              className="text-[11px] font-bold"
+              style={{ color: isPro ? palette.onBrandPrimary : palette.textSecondary }}
+            >
+              {isPro ? 'Plan Pro (beta)' : 'Plan Gratuito'}
+            </Text>
+          </View>
+        </View>
+        <Text className="text-xs" style={{ color: palette.textSecondary }}>
+          {isPro
+            ? `Tienes acceso completo a Familia en tiempo real, guías avanzadas y cero anuncios (${
+                entitlement.billingCycle === 'monthly'
+                  ? `${formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes`
+                  : `${formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)}/año`
+              }).`
+            : `Gratis siempre: Registro diario, ¿Es normal?, Ropa y Clima, Salud y Urgencias 911. Sube a Pro desde ${formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes o ${formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)}/año (${PRO_PRICING_MXN.annual.badgeMx}).`}
+        </Text>
+        {isPro ? (
+          <Pressable
+            onPress={revertToFreePlan}
+            className="rounded-xl border px-3 py-2.5 items-center justify-center"
+            style={{
+              minHeight: MIN_TOUCH_TARGET_PX,
+              backgroundColor: palette.bgElevated,
+              borderColor: palette.borderInteractive,
+            }}
+          >
+            <Text className="text-xs font-semibold" style={{ color: palette.textSecondary }}>
+              Cambiar a Plan Gratuito (prueba)
+            </Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() =>
+              openPaywall('Desbloquea Familia en tiempo real, guías avanzadas y quita anuncios.')
+            }
+            className="rounded-xl px-4 py-2.5 items-center justify-center"
+            style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
+          >
+            <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
+              Mejorar a Plan Pro · {formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes
+            </Text>
+          </Pressable>
+        )}
+      </View>
+
+      {/* 4. Compartir y sincronización familiar */}
       <View
         className="rounded-2xl border p-4 gap-3"
         style={{
@@ -248,9 +320,19 @@ export default function ConfiguracionScreen() {
         }}
       >
         <View className="flex-row items-center justify-between gap-2">
-          <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
-            Familia y sincronización
-          </Text>
+          <View className="flex-row items-center gap-2">
+            <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
+              Familia y sincronización
+            </Text>
+            <View
+              className="rounded-full px-2 py-0.5"
+              style={{ backgroundColor: palette.brandSurface }}
+            >
+              <Text className="text-[10px] font-bold" style={{ color: palette.brandText }}>
+                Pro
+              </Text>
+            </View>
+          </View>
           <View
             className="rounded-full border px-2.5 py-1"
             style={{
@@ -393,6 +475,28 @@ export default function ConfiguracionScreen() {
                 </Text>
               </Pressable>
             </View>
+          </View>
+        ) : !canAccess('family_cloud_sync') ? (
+          <View
+            className="rounded-xl border p-3 gap-2.5"
+            style={{ backgroundColor: palette.bgElevated, borderColor: palette.borderInteractive }}
+          >
+            <Text className="text-xs leading-5" style={{ color: palette.textSecondary }}>
+              La sincronización en tiempo real entre mamá, papá y cuidadores forma parte del Plan Pro. Tu respaldo local en JSON sigue siendo gratis.
+            </Text>
+            <Pressable
+              onPress={() =>
+                openPaywall(
+                  'Sincroniza tomas, siestas y salud en tiempo real con mamá, papá y cuidadores.',
+                )
+              }
+              className="rounded-xl px-4 py-2.5 items-center justify-center"
+              style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
+            >
+              <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
+                Desbloquear Familia con Plan Pro
+              </Text>
+            </Pressable>
           </View>
         ) : (
           <View className="gap-2.5">

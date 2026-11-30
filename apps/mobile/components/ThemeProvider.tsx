@@ -7,8 +7,10 @@ import {
   STAGE_SPECS,
   SupabaseSyncError,
   assertEthicalComplianceConfig,
+  canAccessSurface,
   computeLocalRemindersMx,
   createChildProfileSummary,
+  createDefaultEntitlement,
   enqueueSyncMutation,
   exportFamilyBackupJson,
   generateHouseholdCode,
@@ -25,9 +27,12 @@ import {
   summarizeDailyLog,
   type AccountDeletionResult,
   type ActiveFeedTimer,
+  type AppSurface,
+  type BillingCycle,
   type ChildProfileSummary,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type EntitlementState,
   type FamilyBackupPayloadV1,
   type FamilySyncSession,
   type FamilySyncStatus,
@@ -79,6 +84,7 @@ import {
   loadPersistedChildProfile,
   loadPersistedChildProfiles,
   loadPersistedDailyLogs,
+  loadPersistedEntitlement,
   loadPersistedFamilySync,
   loadPersistedHealthState,
   loadPersistedLiveTimersMeta,
@@ -91,6 +97,7 @@ import {
   savePersistedChildProfile,
   savePersistedChildProfiles,
   savePersistedDailyLogs,
+  savePersistedEntitlement,
   savePersistedFamilySync,
   savePersistedHealthState,
   savePersistedLiveTimersMeta,
@@ -198,6 +205,17 @@ export interface ThemeContextValue {
   readonly iconsLoaded: boolean;
   readonly adPreview: AdPreviewConfig;
   readonly setAdPreview: (next: AdPreviewConfig) => void;
+  readonly entitlement: EntitlementState;
+  readonly isPro: boolean;
+  readonly canAccess: (surface: AppSurface) => boolean;
+  readonly activateProPreview: (cycle: BillingCycle) => void;
+  readonly revertToFreePlan: () => void;
+  readonly paywallVisible: boolean;
+  readonly paywallContextMx: string | null;
+  readonly openPaywall: (contextMx?: string) => void;
+  readonly closePaywall: () => void;
+  readonly activeSurface: AppSurface;
+  readonly setActiveSurface: (surface: AppSurface) => void;
   readonly notificationsEnabled: boolean;
   readonly enableNotifications: () => Promise<boolean>;
   readonly disableNotifications: () => void;
@@ -257,6 +275,12 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     plan: 'free',
     hourMode: 'day_14',
   });
+  const [entitlement, setEntitlement] = useState<EntitlementState>(() =>
+    createDefaultEntitlement(),
+  );
+  const [paywallVisible, setPaywallVisible] = useState(false);
+  const [paywallContextMx, setPaywallContextMx] = useState<string | null>(null);
+  const [activeSurface, setActiveSurface] = useState<AppSurface>('daily_log');
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const notifiedIdsRef = useRef<Set<string>>(new Set());
   const autoPromptedNotifRef = useRef(false);
@@ -457,6 +481,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       loadPersistedSyncQueue(),
       loadPersistedFamilySync(),
       loadPersistedLiveTimersMeta(),
+      loadPersistedEntitlement(),
     ])
       .then(
         ([
@@ -474,6 +499,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           savedQueue,
           savedFamilySync,
           savedLiveTimersMeta,
+          savedEntitlement,
         ]) => {
           if (!active) {
             return;
@@ -506,6 +532,10 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
           setSyncQueue(savedQueue);
           setFamilySync(savedFamilySync);
           setLiveTimersMeta(savedLiveTimersMeta);
+          setEntitlement(savedEntitlement);
+          if (savedEntitlement.plan === 'pro') {
+            setAdPreview((prev) => ({ ...prev, plan: 'pro' }));
+          }
           setFamilySyncStatus(
             supabaseSyncConfig.enabled
               ? savedFamilySync.householdCode
@@ -703,6 +733,12 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       setFamilySync(freshSession);
       setFamilySyncStatus(supabaseSyncConfig.enabled ? 'idle' : 'local_only');
       setFamilySyncErrorMx(null);
+      setFcmPushStatusMx(null);
+      const resetEnt = createDefaultEntitlement(new Date().toISOString());
+      setEntitlement(resetEnt);
+      setAdPreview((prev) => ({ ...prev, plan: 'free' }));
+      setPaywallVisible(false);
+      setPaywallContextMx(null);
       await refreshSnapshot();
       setLastDeletionResult(result);
       setStatusAnnouncement(
@@ -1522,6 +1558,46 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
 
   const palette = useMemo(() => getThemePalette(mode), [mode]);
 
+  const isPro = entitlement.plan === 'pro';
+
+  const canAccess = useCallback(
+    (surface: AppSurface) => canAccessSurface(entitlement.plan, surface),
+    [entitlement.plan],
+  );
+
+  const activateProPreview = useCallback((cycle: BillingCycle) => {
+    const next: EntitlementState = {
+      plan: 'pro',
+      billingCycle: cycle,
+      source: 'beta_preview',
+      updatedAtIso: new Date().toISOString(),
+    };
+    setEntitlement(next);
+    setAdPreview((prev) => ({ ...prev, plan: 'pro' }));
+    setPaywallVisible(false);
+    setPaywallContextMx(null);
+    void savePersistedEntitlement(next);
+    setStatusAnnouncement('Plan Pro activado en modo de prueba.');
+  }, []);
+
+  const revertToFreePlan = useCallback(() => {
+    const next = createDefaultEntitlement(new Date().toISOString());
+    setEntitlement(next);
+    setAdPreview((prev) => ({ ...prev, plan: 'free' }));
+    void savePersistedEntitlement(next);
+    setStatusAnnouncement('Plan cambiado a Gratuito.');
+  }, []);
+
+  const openPaywall = useCallback((contextMx?: string) => {
+    setPaywallContextMx(contextMx ?? null);
+    setPaywallVisible(true);
+  }, []);
+
+  const closePaywall = useCallback(() => {
+    setPaywallVisible(false);
+    setPaywallContextMx(null);
+  }, []);
+
   const value = useMemo<ThemeContextValue>(
     () => ({
       mode,
@@ -1584,6 +1660,17 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       iconsLoaded,
       adPreview,
       setAdPreview,
+      entitlement,
+      isPro,
+      canAccess,
+      activateProPreview,
+      revertToFreePlan,
+      paywallVisible,
+      paywallContextMx,
+      openPaywall,
+      closePaywall,
+      activeSurface,
+      setActiveSurface,
       notificationsEnabled,
       enableNotifications,
       disableNotifications,
@@ -1647,6 +1734,16 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       hydrated,
       iconsLoaded,
       adPreview,
+      entitlement,
+      isPro,
+      canAccess,
+      activateProPreview,
+      revertToFreePlan,
+      paywallVisible,
+      paywallContextMx,
+      openPaywall,
+      closePaywall,
+      activeSurface,
       notificationsEnabled,
       enableNotifications,
       disableNotifications,

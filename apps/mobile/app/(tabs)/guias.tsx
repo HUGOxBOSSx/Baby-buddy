@@ -10,7 +10,7 @@ import {
   getRelatedGuideLinks,
   searchClinicalGuides,
 } from '@baby-buddy/content';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -55,7 +55,14 @@ const TRIAGE_GROUP_ORDER: readonly TriageLevel[] = [
 ];
 
 export default function GuiasScreen() {
-  const { palette, selectedStage, childProfile } = useThemeContext();
+  const {
+    palette,
+    selectedStage,
+    childProfile,
+    canAccess,
+    openPaywall,
+    setActiveSurface,
+  } = useThemeContext();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<ViewTab>('es_normal');
   const [subFilter, setSubFilter] = useState<SubFilter>('green_home');
@@ -72,6 +79,15 @@ export default function GuiasScreen() {
   const focusedGuide = focusedSlug
     ? getClinicalGuideBySlug(focusedSlug)
     : undefined;
+
+  useEffect(() => {
+    const isEmergency =
+      tab === 'urgencia' || focusedGuide?.triageLevel === 'red_911';
+    setActiveSurface(isEmergency ? 'emergency_911' : 'guides_basic');
+    return () => {
+      setActiveSurface('daily_log');
+    };
+  }, [tab, focusedGuide?.triageLevel, setActiveSurface]);
 
   const effectiveStage = childProfile
     ? includeOtherAges
@@ -184,20 +200,60 @@ export default function GuiasScreen() {
           </Text>
 
           <View
-            className="rounded-xl border p-3 gap-1"
+            className="rounded-xl border p-3 gap-1.5"
             style={{
               backgroundColor: palette.brandSurface,
               borderColor: palette.brandPrimary,
             }}
           >
-            <Text className="text-xs font-bold uppercase" style={{ color: palette.brandText }}>
-              Qué SÍ hacer
-            </Text>
-            {focusedGuide.doStepsMx.map((s) => (
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="text-xs font-bold uppercase" style={{ color: palette.brandText }}>
+                Qué SÍ hacer
+              </Text>
+              {focusedGuide.triageLevel === 'green_home' &&
+              !canAccess('guides_advanced') ? (
+                <Text className="text-[10px] font-bold" style={{ color: palette.brandText }}>
+                  Vista previa · Pro
+                </Text>
+              ) : null}
+            </View>
+            {(focusedGuide.triageLevel === 'green_home' &&
+            !canAccess('guides_advanced')
+              ? focusedGuide.doStepsMx.slice(0, 1)
+              : focusedGuide.doStepsMx
+            ).map((s) => (
               <Text key={s} className="text-xs" style={{ color: palette.textPrimary }}>
                 • {s}
               </Text>
             ))}
+            {focusedGuide.triageLevel === 'green_home' &&
+            !canAccess('guides_advanced') &&
+            focusedGuide.doStepsMx.length > 1 ? (
+              <View className="pt-1.5 gap-2">
+                <Text className="text-[11px]" style={{ color: palette.textSecondary }}>
+                  +{focusedGuide.doStepsMx.length - 1} pasos prácticos y rutinas detalladas en Plan Pro.
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    openPaywall(
+                      'Desbloquea guías avanzadas paso a paso y rutinas prácticas por etapa.',
+                    )
+                  }
+                  className="rounded-xl px-3 py-2 items-center justify-center"
+                  style={{
+                    minHeight: MIN_TOUCH_TARGET_PX,
+                    backgroundColor: palette.brandPrimary,
+                  }}
+                >
+                  <Text
+                    className="text-xs font-bold"
+                    style={{ color: palette.onBrandPrimary }}
+                  >
+                    Desbloquear guía completa con Pro
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
 
           <View

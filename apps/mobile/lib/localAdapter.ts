@@ -21,6 +21,7 @@ import {
   mergeFamilyPayloads,
   parseActiveFeedTimer,
   parseDailyLogEntries,
+  parseEntitlement,
   parseFamilySyncSession,
   parseHealthLogState,
   parseSyncQueue,
@@ -29,6 +30,7 @@ import {
   type ChildProfileSummary,
   type CreateChildProfileInput,
   type DailyLogEntry,
+  type EntitlementState,
   type FamilyBackupPayloadV1,
   type FamilySyncSession,
   type HealthLogState,
@@ -336,6 +338,18 @@ export function verifyEthicalCompliance(): void {
 }
 
 const ACTIVE_SLEEP_KEY = `${LOCAL_STORAGE_PREFIX}active_sleep_start_ms`;
+const ENTITLEMENT_KEY = `${LOCAL_STORAGE_PREFIX}entitlement_v1`;
+
+export async function loadPersistedEntitlement(): Promise<EntitlementState> {
+  const raw = await mobileStorage.getItem(ENTITLEMENT_KEY);
+  return parseEntitlement(raw);
+}
+
+export async function savePersistedEntitlement(
+  state: EntitlementState,
+): Promise<void> {
+  await mobileStorage.setItem(ENTITLEMENT_KEY, JSON.stringify(state));
+}
 
 export async function loadPersistedActiveSleepStartMs(): Promise<number | null> {
   const raw = await mobileStorage.getItem(ACTIVE_SLEEP_KEY);

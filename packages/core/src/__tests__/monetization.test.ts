@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   AD_QUIET_HOURS_LOCAL,
   ALWAYS_FREE_SURFACES,
+  PRO_PRICING_MXN,
   canAccessSurface,
+  createDefaultEntitlement,
+  formatMxnPrice,
   isAdBannerAllowed,
   isWithinAdQuietHours,
+  parseEntitlement,
   type AppSurface,
 } from '../compliance/monetization';
 
@@ -56,5 +60,33 @@ describe('monetization & ethical ad-window policy', () => {
       expect(canAccessSurface('free', surface)).toBe(false);
       expect(canAccessSurface('pro', surface)).toBe(true);
     }
+  });
+
+  it('defines $69 MXN monthly and discounted annual Pro pricing', () => {
+    expect(PRO_PRICING_MXN.monthly.priceMxn).toBe(69);
+    expect(PRO_PRICING_MXN.annual.priceMxn).toBe(549);
+    expect(PRO_PRICING_MXN.annual.savingsPercent).toBeGreaterThan(30);
+    expect(formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)).toBe('$69 MXN');
+    expect(formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)).toBe('$549 MXN');
+  });
+
+  it('creates and parses EntitlementState safely', () => {
+    const def = createDefaultEntitlement('2026-11-29T00:00:00.000Z');
+    expect(def.plan).toBe('free');
+    expect(def.billingCycle).toBeNull();
+    expect(parseEntitlement(null).plan).toBe('free');
+    expect(parseEntitlement('not-json').plan).toBe('free');
+
+    const parsedPro = parseEntitlement(
+      JSON.stringify({
+        plan: 'pro',
+        billingCycle: 'annual',
+        source: 'beta_preview',
+        updatedAtIso: '2026-11-29T12:00:00.000Z',
+      }),
+    );
+    expect(parsedPro.plan).toBe('pro');
+    expect(parsedPro.billingCycle).toBe('annual');
+    expect(parsedPro.source).toBe('beta_preview');
   });
 });

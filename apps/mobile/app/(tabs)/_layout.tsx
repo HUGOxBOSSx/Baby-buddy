@@ -10,6 +10,7 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActiveTimerBanner } from '../../components/ActiveTimerBanner';
 import { MascotAvatar } from '../../components/MascotAvatar';
+import { ProPaywallModal } from '../../components/ProPaywallModal';
 import { SimulatedAdBanner } from '../../components/SimulatedAdBanner';
 import { useThemeContext } from '../../components/ThemeProvider';
 import { subscribeNotificationResponse } from '../../lib/notifications';
@@ -394,6 +395,7 @@ export default function TabsLayout() {
       />
       </Tabs>
       <SimulatedAdBanner floatingBottomOffset={64 + bottomPad} />
+      <ProPaywallModal />
     </View>
   );
 }

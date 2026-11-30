@@ -84,3 +84,108 @@ export function canAccessSurface(plan: PlanTier, surface: AppSurface): boolean {
   }
   return !PRO_ONLY_SURFACES.includes(surface);
 }
+
+export type BillingCycle = 'monthly' | 'annual';
+
+export type EntitlementSource =
+  | 'default_free'
+  | 'beta_preview'
+  | 'google_play'
+  | 'household_pro';
+
+export interface ProPlanOption {
+  readonly cycle: BillingCycle;
+  readonly productId: string;
+  readonly priceMxn: number;
+  readonly equivalentMonthlyMxn: number;
+  readonly savingsPercent: number;
+  readonly labelMx: string;
+  readonly badgeMx?: string;
+}
+
+export const PRO_PRICING_MXN: Readonly<Record<BillingCycle, ProPlanOption>> = {
+  monthly: {
+    cycle: 'monthly',
+    productId: 'bbmx_pro_monthly',
+    priceMxn: 69,
+    equivalentMonthlyMxn: 69,
+    savingsPercent: 0,
+    labelMx: 'Mensual',
+  },
+  annual: {
+    cycle: 'annual',
+    productId: 'bbmx_pro_annual',
+    priceMxn: 549,
+    equivalentMonthlyMxn: 46,
+    savingsPercent: 34,
+    labelMx: 'Anual',
+    badgeMx: 'Ahorra 34%',
+  },
+};
+
+export const PRO_BENEFITS_MX: readonly string[] = [
+  'Familia en tiempo real entre mamá, papá y cuidadores.',
+  'Cronómetros compartidos y alertas aunque la app esté cerrada.',
+  'Guías avanzadas paso a paso por etapa y rutinas prácticas.',
+  'Sin anuncios en ningún horario ni pantalla.',
+  'Respaldo automático seguro en la nube.',
+];
+
+export interface EntitlementState {
+  readonly plan: PlanTier;
+  readonly billingCycle: BillingCycle | null;
+  readonly source: EntitlementSource;
+  readonly updatedAtIso: string;
+}
+
+export function createDefaultEntitlement(
+  nowIso: string = new Date(0).toISOString(),
+): EntitlementState {
+  return {
+    plan: 'free',
+    billingCycle: null,
+    source: 'default_free',
+    updatedAtIso: nowIso,
+  };
+}
+
+export function parseEntitlement(raw: string | null): EntitlementState {
+  if (!raw) return createDefaultEntitlement();
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!obj || typeof obj !== 'object') return createDefaultEntitlement();
+    const plan: PlanTier = obj.plan === 'pro' ? 'pro' : 'free';
+    const billingCycle: BillingCycle | null =
+      obj.billingCycle === 'monthly' || obj.billingCycle === 'annual'
+        ? obj.billingCycle
+        : null;
+    const source: EntitlementSource =
+      obj.source === 'beta_preview' ||
+      obj.source === 'google_play' ||
+      obj.source === 'household_pro' ||
+      obj.source === 'default_free'
+        ? obj.source
+        : plan === 'pro'
+          ? 'beta_preview'
+          : 'default_free';
+    const updatedAtIso =
+      typeof obj.updatedAtIso === 'string' && obj.updatedAtIso.trim()
+        ? obj.updatedAtIso
+        : new Date(0).toISOString();
+    return {
+      plan,
+      billingCycle: plan === 'pro' ? (billingCycle ?? 'annual') : null,
+      source,
+      updatedAtIso,
+    };
+  } catch {
+    return createDefaultEntitlement();
+  }
+}
+
+export function formatMxnPrice(amount: number): string {
+  if (!Number.isFinite(amount) || amount < 0) {
+    return '$0 MXN';
+  }
+  return `$${Math.round(amount)} MXN`;
+}
