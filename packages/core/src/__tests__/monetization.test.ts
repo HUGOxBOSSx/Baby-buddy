@@ -8,7 +8,9 @@ import {
   formatMxnPrice,
   isAdBannerAllowed,
   isWithinAdQuietHours,
+  normalizeProCode,
   parseEntitlement,
+  verifyAdminProCode,
   type AppSurface,
 } from '../compliance/monetization';
 
@@ -88,5 +90,24 @@ describe('monetization & ethical ad-window policy', () => {
     expect(parsedPro.plan).toBe('pro');
     expect(parsedPro.billingCycle).toBe('annual');
     expect(parsedPro.source).toBe('beta_preview');
+
+    const parsedAdmin = parseEntitlement(
+      JSON.stringify({
+        plan: 'pro',
+        billingCycle: 'annual',
+        source: 'admin_code',
+        updatedAtIso: '2026-11-29T12:00:00.000Z',
+      }),
+    );
+    expect(parsedAdmin.source).toBe('admin_code');
+  });
+
+  it('verifies admin/guest Pro invitation codes cleanly', () => {
+    expect(normalizeProCode(' bbmx-familia-pro ')).toBe('BBMXFAMILIAPRO');
+    expect(verifyAdminProCode('BBMX-FAMILIA-PRO')).toBe(true);
+    expect(verifyAdminProCode('bbmx familia pro')).toBe(true);
+    expect(verifyAdminProCode('INVALIDO')).toBe(false);
+    expect(verifyAdminProCode('')).toBe(false);
+    expect(verifyAdminProCode('MI-CODIGO-2026', 'mi codigo 2026')).toBe(true);
   });
 });

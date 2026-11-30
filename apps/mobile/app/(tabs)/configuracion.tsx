@@ -55,6 +55,7 @@ export default function ConfiguracionScreen() {
     isPro,
     canAccess,
     openPaywall,
+    redeemAdminProCode,
     revertToFreePlan,
     notificationsEnabled,
     enableNotifications,
@@ -65,6 +66,12 @@ export default function ConfiguracionScreen() {
   const [familyIdInput, setFamilyIdInput] = useState('');
   const [familyMessage, setFamilyMessage] = useState<string | null>(null);
   const [showBackupImport, setShowBackupImport] = useState(false);
+  const [showAdminCodeInput, setShowAdminCodeInput] = useState(false);
+  const [adminCodeInput, setAdminCodeInput] = useState('');
+  const [adminCodeMessage, setAdminCodeMessage] = useState<{
+    readonly ok: boolean;
+    readonly text: string;
+  } | null>(null);
   const [backupJsonInput, setBackupJsonInput] = useState('');
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -269,17 +276,23 @@ export default function ConfiguracionScreen() {
               className="text-[11px] font-bold"
               style={{ color: isPro ? palette.onBrandPrimary : palette.textSecondary }}
             >
-              {isPro ? 'Plan Pro (beta)' : 'Plan Gratuito'}
+              {isPro
+                ? entitlement.source === 'admin_code'
+                  ? 'Plan Pro (Invitado)'
+                  : 'Plan Pro (beta)'
+                : 'Plan Gratuito'}
             </Text>
           </View>
         </View>
         <Text className="text-xs" style={{ color: palette.textSecondary }}>
           {isPro
-            ? `Tienes acceso completo a Familia en tiempo real, guías avanzadas y cero anuncios (${
-                entitlement.billingCycle === 'monthly'
-                  ? `${formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes`
-                  : `${formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)}/año`
-              }).`
+            ? entitlement.source === 'admin_code'
+              ? 'Activado con código de invitado/admin. Tienes acceso completo a Familia en tiempo real, guías avanzadas y cero anuncios.'
+              : `Tienes acceso completo a Familia en tiempo real, guías avanzadas y cero anuncios (${
+                  entitlement.billingCycle === 'monthly'
+                    ? `${formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes`
+                    : `${formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)}/año`
+                }).`
             : `Gratis siempre: Registro diario, ¿Es normal?, Ropa y Clima, Salud y Urgencias 911. Sube a Pro desde ${formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes o ${formatMxnPrice(PRO_PRICING_MXN.annual.priceMxn)}/año (${PRO_PRICING_MXN.annual.badgeMx}).`}
         </Text>
         {isPro ? (
@@ -297,17 +310,83 @@ export default function ConfiguracionScreen() {
             </Text>
           </Pressable>
         ) : (
-          <Pressable
-            onPress={() =>
-              openPaywall('Desbloquea Familia en tiempo real, guías avanzadas y quita anuncios.')
-            }
-            className="rounded-xl px-4 py-2.5 items-center justify-center"
-            style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
-          >
-            <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
-              Mejorar a Plan Pro · {formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes
-            </Text>
-          </Pressable>
+          <View className="gap-2">
+            <Pressable
+              onPress={() =>
+                openPaywall('Desbloquea Familia en tiempo real, guías avanzadas y quita anuncios.')
+              }
+              className="rounded-xl px-4 py-2.5 items-center justify-center"
+              style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
+            >
+              <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
+                Mejorar a Plan Pro · {formatMxnPrice(PRO_PRICING_MXN.monthly.priceMxn)}/mes
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setShowAdminCodeInput((prev) => !prev);
+                setAdminCodeMessage(null);
+              }}
+              className="self-center py-1 px-2"
+            >
+              <Text className="text-xs font-semibold underline" style={{ color: palette.brandText }}>
+                {showAdminCodeInput
+                  ? 'Ocultar código de invitado / admin'
+                  : 'Ingresar código de invitado / admin'}
+              </Text>
+            </Pressable>
+            {showAdminCodeInput ? (
+              <View className="gap-2">
+                <View className="flex-row gap-2">
+                  <TextInput
+                    value={adminCodeInput}
+                    onChangeText={setAdminCodeInput}
+                    placeholder="Ej. BBMX-FAMILIA-PRO"
+                    placeholderTextColor={palette.textMuted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    className="flex-1 rounded-xl border px-3 py-2 text-xs"
+                    style={{
+                      minHeight: MIN_TOUCH_TARGET_PX,
+                      backgroundColor: palette.bgElevated,
+                      borderColor: palette.borderInteractive,
+                      color: palette.textPrimary,
+                    }}
+                  />
+                  <Pressable
+                    onPress={() => {
+                      const res = redeemAdminProCode(adminCodeInput);
+                      setAdminCodeMessage({ ok: res.ok, text: res.messageMx });
+                      if (res.ok) {
+                        setAdminCodeInput('');
+                        setShowAdminCodeInput(false);
+                      }
+                    }}
+                    className="rounded-xl border px-4 py-2 items-center justify-center"
+                    style={{
+                      minHeight: MIN_TOUCH_TARGET_PX,
+                      backgroundColor: palette.brandSurface,
+                      borderColor: palette.brandPrimary,
+                    }}
+                  >
+                    <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                      Activar
+                    </Text>
+                  </Pressable>
+                </View>
+                {adminCodeMessage ? (
+                  <Text
+                    className="text-xs font-semibold"
+                    style={{
+                      color: adminCodeMessage.ok ? palette.brandText : palette.alertRedText,
+                    }}
+                  >
+                    {adminCodeMessage.text}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
         )}
       </View>
 

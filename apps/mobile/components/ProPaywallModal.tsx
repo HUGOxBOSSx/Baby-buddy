@@ -7,7 +7,7 @@ import {
   type BillingCycle,
 } from '@baby-buddy/core';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { MascotAvatar } from './MascotAvatar';
 import { useThemeContext } from './ThemeProvider';
 
@@ -19,8 +19,15 @@ export function ProPaywallModal() {
     paywallContextMx,
     closePaywall,
     activateProPreview,
+    redeemAdminProCode,
   } = useThemeContext();
   const [selectedCycle, setSelectedCycle] = useState<BillingCycle>('annual');
+  const [showAdminCode, setShowAdminCode] = useState(false);
+  const [adminCodeInput, setAdminCodeInput] = useState('');
+  const [adminFeedback, setAdminFeedback] = useState<{
+    readonly ok: boolean;
+    readonly text: string;
+  } | null>(null);
 
   const options = [PRO_PRICING_MXN.annual, PRO_PRICING_MXN.monthly] as const;
 
@@ -206,6 +213,83 @@ export function ProPaywallModal() {
               >
                 Siempre gratis: Registro diario, ¿Es normal?, Ropa y Clima, Salud y Urgencias 911.
               </Text>
+            </View>
+
+            {/* Código de invitado / admin */}
+            <View className="gap-2">
+              <Pressable
+                onPress={() => {
+                  setShowAdminCode((prev) => !prev);
+                  setAdminFeedback(null);
+                }}
+                className="self-center py-1 px-2"
+                accessibilityRole="button"
+              >
+                <Text
+                  className="text-xs font-semibold underline"
+                  style={{ color: palette.brandText }}
+                >
+                  {showAdminCode
+                    ? 'Ocultar código de invitado / admin'
+                    : '¿Tienes un código de invitado / admin?'}
+                </Text>
+              </Pressable>
+
+              {showAdminCode ? (
+                <View className="gap-2">
+                  <View className="flex-row gap-2">
+                    <TextInput
+                      value={adminCodeInput}
+                      onChangeText={setAdminCodeInput}
+                      placeholder="Ej. BBMX-FAMILIA-PRO"
+                      placeholderTextColor={palette.textMuted}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      className="flex-1 rounded-xl border px-3 py-2 text-xs"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET_PX,
+                        backgroundColor: palette.bgElevated,
+                        borderColor: palette.borderInteractive,
+                        color: palette.textPrimary,
+                      }}
+                    />
+                    <Pressable
+                      onPress={() => {
+                        const res = redeemAdminProCode(adminCodeInput);
+                        setAdminFeedback({ ok: res.ok, text: res.messageMx });
+                        if (res.ok) {
+                          setAdminCodeInput('');
+                          setShowAdminCode(false);
+                        }
+                      }}
+                      className="rounded-xl px-4 py-2 items-center justify-center"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET_PX,
+                        backgroundColor: palette.brandPrimary,
+                      }}
+                    >
+                      <Text
+                        className="text-xs font-bold"
+                        style={{ color: palette.onBrandPrimary }}
+                      >
+                        Canjear
+                      </Text>
+                    </Pressable>
+                  </View>
+                  {adminFeedback ? (
+                    <Text
+                      className="text-xs font-semibold"
+                      style={{
+                        color: adminFeedback.ok
+                          ? palette.brandText
+                          : palette.alertRedText,
+                      }}
+                    >
+                      {adminFeedback.text}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           </ScrollView>
 

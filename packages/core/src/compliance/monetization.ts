@@ -90,6 +90,7 @@ export type BillingCycle = 'monthly' | 'annual';
 export type EntitlementSource =
   | 'default_free'
   | 'beta_preview'
+  | 'admin_code'
   | 'google_play'
   | 'household_pro';
 
@@ -161,6 +162,7 @@ export function parseEntitlement(raw: string | null): EntitlementState {
         : null;
     const source: EntitlementSource =
       obj.source === 'beta_preview' ||
+      obj.source === 'admin_code' ||
       obj.source === 'google_play' ||
       obj.source === 'household_pro' ||
       obj.source === 'default_free'
@@ -188,4 +190,49 @@ export function formatMxnPrice(amount: number): string {
     return '$0 MXN';
   }
   return `$${Math.round(amount)} MXN`;
+}
+
+export function normalizeProCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function fnv1aHash32(input: string, seed: number): number {
+  let hash = seed >>> 0;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash;
+}
+
+const ADMIN_PRO_HASH_A = 4168821370;
+const ADMIN_PRO_HASH_B = 312940869;
+
+/**
+ * Verifies an admin/guest invitation code to unlock Pro without billing.
+ * Checks the normalized code against non-plaintext hashes or an optional
+ * runtime override configured via environment variables.
+ */
+export function verifyAdminProCode(
+  rawInput: string,
+  extraCode?: string | null,
+): boolean {
+  const normalized = normalizeProCode(rawInput);
+  if (!normalized) return false;
+
+  if (
+    fnv1aHash32(normalized, 0x811c9dc5) === ADMIN_PRO_HASH_A &&
+    fnv1aHash32(`${normalized}:v1`, 0x9e3779b9) === ADMIN_PRO_HASH_B
+  ) {
+    return true;
+  }
+
+  if (extraCode) {
+    const normalizedExtra = normalizeProCode(extraCode);
+    if (normalizedExtra && normalized === normalizedExtra) {
+      return true;
+    }
+  }
+
+  return false;
 }

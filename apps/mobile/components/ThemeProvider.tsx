@@ -25,6 +25,7 @@ import {
   resolveDateRangePreset,
   resolveEffectiveThemeMode,
   summarizeDailyLog,
+  verifyAdminProCode,
   type AccountDeletionResult,
   type ActiveFeedTimer,
   type AppSurface,
@@ -209,6 +210,10 @@ export interface ThemeContextValue {
   readonly isPro: boolean;
   readonly canAccess: (surface: AppSurface) => boolean;
   readonly activateProPreview: (cycle: BillingCycle) => void;
+  readonly redeemAdminProCode: (code: string) => {
+    readonly ok: boolean;
+    readonly messageMx: string;
+  };
   readonly revertToFreePlan: () => void;
   readonly paywallVisible: boolean;
   readonly paywallContextMx: string | null;
@@ -1580,6 +1585,35 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     setStatusAnnouncement('Plan Pro activado en modo de prueba.');
   }, []);
 
+  const redeemAdminProCode = useCallback(
+    (rawCode: string): { readonly ok: boolean; readonly messageMx: string } => {
+      const extraCode = process.env.EXPO_PUBLIC_ADMIN_PRO_CODE ?? null;
+      if (!verifyAdminProCode(rawCode, extraCode)) {
+        return {
+          ok: false,
+          messageMx: 'Código no válido. Verifica e intenta de nuevo.',
+        };
+      }
+      const next: EntitlementState = {
+        plan: 'pro',
+        billingCycle: 'annual',
+        source: 'admin_code',
+        updatedAtIso: new Date().toISOString(),
+      };
+      setEntitlement(next);
+      setAdPreview((prev) => ({ ...prev, plan: 'pro' }));
+      setPaywallVisible(false);
+      setPaywallContextMx(null);
+      void savePersistedEntitlement(next);
+      setStatusAnnouncement('Plan Pro activado con código de invitado.');
+      return {
+        ok: true,
+        messageMx: '✓ Plan Pro activado con código de invitado.',
+      };
+    },
+    [],
+  );
+
   const revertToFreePlan = useCallback(() => {
     const next = createDefaultEntitlement(new Date().toISOString());
     setEntitlement(next);
@@ -1664,6 +1698,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       isPro,
       canAccess,
       activateProPreview,
+      redeemAdminProCode,
       revertToFreePlan,
       paywallVisible,
       paywallContextMx,
@@ -1738,6 +1773,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       isPro,
       canAccess,
       activateProPreview,
+      redeemAdminProCode,
       revertToFreePlan,
       paywallVisible,
       paywallContextMx,
