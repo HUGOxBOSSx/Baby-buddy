@@ -87,6 +87,16 @@ if ($CleanPrebuild -or -not (Test-Path (Join-Path $AndroidDir 'gradlew.bat'))) {
   }
 } else {
   Write-Host 'Reutilizando apps/mobile/android existente (usa -CleanPrebuild si cambiaste plugins nativos).' -ForegroundColor DarkGray
+  $appJsonMeta = (Get-Content (Join-Path $MobileDir 'app.json') -Raw | ConvertFrom-Json).expo
+  $appGradlePath = Join-Path $AndroidDir 'app\build.gradle'
+  if (Test-Path $appGradlePath) {
+    $gradleText = Get-Content $appGradlePath -Raw
+    $vc = [string]$appJsonMeta.android.versionCode
+    $vn = [string]$appJsonMeta.version
+    $gradleText = [regex]::Replace($gradleText, 'versionCode\s+\d+', "versionCode $vc")
+    $gradleText = [regex]::Replace($gradleText, 'versionName\s+"[^"]*"', "versionName `"$vn`"")
+    Set-Content -Path $appGradlePath -Value $gradleText -NoNewline
+  }
 }
 
 # 5. Compilar APK Release con Gradle (incremental + caché local)

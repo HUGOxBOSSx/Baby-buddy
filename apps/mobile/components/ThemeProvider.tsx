@@ -57,7 +57,10 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
-import { registerFcmDeviceTokenIfAvailable } from '../lib/backgroundTimerPush';
+import {
+  registerFcmDeviceTokenIfAvailable,
+  subscribeForegroundTimerPush,
+} from '../lib/backgroundTimerPush';
 import {
   subscribeNotifeeForegroundActions,
   syncLiveTimerNotification,
@@ -168,6 +171,7 @@ export interface ThemeContextValue {
   readonly familySyncStatus: FamilySyncStatus;
   readonly familySyncErrorMx: string | null;
   readonly cloudSyncConfigured: boolean;
+  readonly fcmPushStatusMx: string | null;
   readonly liveTimersUpdatedByNameMx: string | null;
   readonly setCaregiverName: (nameMx: string) => void;
   readonly createFamilyHousehold: () => Promise<{
@@ -241,6 +245,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   const [familySyncErrorMx, setFamilySyncErrorMx] = useState<string | null>(
     null,
   );
+  const [fcmPushStatusMx, setFcmPushStatusMx] = useState<string | null>(null);
   const [liveTimersMeta, setLiveTimersMeta] = useState<LiveTimersMeta | null>(
     null,
   );
@@ -327,9 +332,12 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     liveTimersMeta?.updatedByNameMx,
   ]);
 
-  // Sync React state when user taps notification action buttons or returns to foreground
+  // Sync React state when user taps notification action buttons, receives FCM in foreground, or returns to foreground
   useEffect(() => {
     const unsubActions = subscribeNotifeeForegroundActions(() => {
+      void syncTimersAndLogsFromStorage();
+    });
+    const unsubForegroundPush = subscribeForegroundTimerPush(() => {
       void syncTimersAndLogsFromStorage();
     });
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -339,6 +347,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     });
     return () => {
       unsubActions();
+      unsubForegroundPush();
       appStateSub.remove();
     };
   }, [syncTimersAndLogsFromStorage]);
@@ -1085,6 +1094,24 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
 
   const syncInFlightRef = useRef(false);
 
+  const refreshFcmRegistration = useCallback(async () => {
+    if (!supabaseSyncConfig.enabled || !familySync.householdCode) {
+      return;
+    }
+    const res = await registerFcmDeviceTokenIfAvailable({
+      code: familySync.householdCode,
+      deviceId: familySync.deviceId,
+      caregiverNameMx: familySync.caregiverNameMx,
+    });
+    setFcmPushStatusMx(
+      res.ok ? 'Activo' : `Error: ${res.errorMx ?? 'No disponible'}`,
+    );
+  }, [
+    familySync.caregiverNameMx,
+    familySync.deviceId,
+    familySync.householdCode,
+  ]);
+
   const syncFamilyNow = useCallback(async (): Promise<{
     readonly ok: boolean;
     readonly messageMx: string;
@@ -1138,6 +1165,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       setSyncQueue([]);
       void savePersistedSyncQueue([]);
       setFamilySyncStatus('synced');
+      void refreshFcmRegistration();
       if (
         merged.liveTimers &&
         merged.liveTimers.updatedByDevice === familySync.deviceId
@@ -1173,6 +1201,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     familySync.caregiverNameMx,
     familySync.deviceId,
     familySync.householdCode,
+    refreshFcmRegistration,
   ]);
 
   const createFamilyHousehold = useCallback(async (): Promise<{
@@ -1321,6 +1350,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     await savePersistedFamilySync(next);
     setFamilySyncStatus(supabaseSyncConfig.enabled ? 'idle' : 'local_only');
     setFamilySyncErrorMx(null);
+    setFcmPushStatusMx(null);
   }, [familySync]);
 
   // Debounced auto-push when local mutations happen while linked to a household
@@ -1345,27 +1375,17 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     syncFamilyNow,
   ]);
 
-  // Register FCM push token when linked to a household and notifications are enabled
+  // Register FCM push token when linked to a household
   useEffect(() => {
-    if (
-      !hydrated ||
-      !notificationsEnabled ||
-      !supabaseSyncConfig.enabled ||
-      !familySync.householdCode
-    ) {
+    if (!hydrated || !supabaseSyncConfig.enabled || !familySync.householdCode) {
       return;
     }
-    void registerFcmDeviceTokenIfAvailable({
-      code: familySync.householdCode,
-      deviceId: familySync.deviceId,
-      caregiverNameMx: familySync.caregiverNameMx,
-    });
+    void refreshFcmRegistration();
   }, [
     hydrated,
     notificationsEnabled,
     familySync.householdCode,
-    familySync.deviceId,
-    familySync.caregiverNameMx,
+    refreshFcmRegistration,
   ]);
 
   // Realtime WebSocket subscription + foreground pull
@@ -1426,6 +1446,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         void pullFamilyFromRemote();
+        void refreshFcmRegistration();
       }
     });
     return () => {
@@ -1442,6 +1463,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     buildCurrentPayload,
     applyMergedPayload,
     syncFamilyNow,
+    refreshFcmRegistration,
   ]);
 
   const exportFamilyBackup = useCallback(
@@ -1548,6 +1570,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       familySyncStatus,
       familySyncErrorMx,
       cloudSyncConfigured: supabaseSyncConfig.enabled,
+      fcmPushStatusMx,
       liveTimersUpdatedByNameMx: liveTimersMeta?.updatedByNameMx ?? null,
       setCaregiverName,
       createFamilyHousehold,
@@ -1611,6 +1634,7 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       familySync,
       familySyncStatus,
       familySyncErrorMx,
+      fcmPushStatusMx,
       liveTimersMeta?.updatedByNameMx,
       setCaregiverName,
       createFamilyHousehold,

@@ -38,6 +38,7 @@ export default function ConfiguracionScreen() {
     familySync,
     familySyncStatus,
     familySyncErrorMx,
+    fcmPushStatusMx,
     cloudSyncConfigured,
     setCaregiverName,
     createFamilyHousehold,
@@ -347,6 +348,20 @@ export default function ConfiguracionScreen() {
                 })}
               </Text>
             ) : null}
+
+            <Text
+              className="text-[11px] font-semibold"
+              style={{
+                color:
+                  fcmPushStatusMx === 'Activo'
+                    ? palette.brandText
+                    : fcmPushStatusMx?.startsWith('Error:')
+                      ? palette.alertRedText
+                      : palette.textMuted,
+              }}
+            >
+              Push segundo plano: {fcmPushStatusMx ?? 'Pendiente'}
+            </Text>
 
             <View className="flex-row gap-2">
               <Pressable
