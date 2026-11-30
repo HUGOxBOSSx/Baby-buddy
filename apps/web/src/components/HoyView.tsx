@@ -12,13 +12,12 @@ export function HoyView() {
 
   return (
     <div className="space-y-6">
-      <ProUpgradeShortcut />
       <header
-        className="flex items-center gap-3"
+        className="flex items-center justify-between gap-3"
         title={STAGE_OVERVIEWS[activeStageId].headlineMx}
       >
         <MascotAvatar variant="home" size="md" />
-        <div className="space-y-0.5">
+        <div className="min-w-0 flex-1 space-y-0.5">
           <p className="text-xs font-semibold uppercase tracking-wide text-brand-text">
             Hoy · {themeMode === 'night_3am' ? 'Modo nocturno' : 'Modo Día'}
           </p>
@@ -26,6 +25,7 @@ export function HoyView() {
             Registro diario
           </h1>
         </div>
+        <ProUpgradeShortcut />
       </header>
 
       <DailyLogPanel />

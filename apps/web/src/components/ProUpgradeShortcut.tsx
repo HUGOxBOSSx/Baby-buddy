@@ -8,23 +8,21 @@ export function ProUpgradeShortcut() {
   const { isPro } = useAppState();
 
   return (
-    <div className="flex justify-end">
-      <Link
-        href="/configuracion#plan-pro"
-        aria-label={
-          isPro
-            ? 'Ver mi Plan Pro en Configuración'
-            : 'Mejorar a Plan Pro en Configuración'
-        }
-        className={`inline-flex min-h-12 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold shadow-sm transition-colors ${
-          isPro
-            ? 'border-brand-primary bg-brand-surface text-brand-text hover:bg-bg-elevated'
-            : 'border-brand-primary bg-brand-primary text-brand-on hover:opacity-90'
-        }`}
-      >
-        <SparklesIcon className="h-4 w-4 shrink-0" />
-        <span>{isPro ? 'Pro activo' : 'Upgrade a Pro'}</span>
-      </Link>
-    </div>
+    <Link
+      href="/configuracion#plan-pro"
+      aria-label={
+        isPro
+          ? 'Ver mi Plan Pro en Configuración'
+          : 'Mejorar a Plan Pro en Configuración'
+      }
+      className={`inline-flex min-h-8 shrink-0 items-center gap-1 self-start rounded-full border px-2.5 py-1 text-[11px] font-bold leading-4 shadow-sm transition-colors ${
+        isPro
+          ? 'border-brand-primary bg-brand-surface text-brand-text hover:bg-bg-elevated'
+          : 'border-brand-primary bg-brand-primary text-brand-on hover:opacity-90'
+      }`}
+    >
+      <SparklesIcon className="h-3.5 w-3.5 shrink-0" />
+      <span>{isPro ? 'Pro' : 'Upgrade'}</span>
+    </Link>
   );
 }

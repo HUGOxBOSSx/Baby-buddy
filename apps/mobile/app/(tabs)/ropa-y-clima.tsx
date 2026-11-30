@@ -340,11 +340,10 @@ export default function RopaYClimaScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 32 }}
     >
-      <ProUpgradeShortcut />
       {/* Encabezado estándar con Baby Buddy */}
       <View className="flex-row items-center gap-3">
         <MascotAvatar variant="clima" size="md" />
-        <View className="flex-1 gap-0.5">
+        <View className="flex-1 min-w-0 gap-0.5">
           <Text
             className="text-xl font-bold"
             style={{ color: palette.textPrimary }}
@@ -355,6 +354,7 @@ export default function RopaYClimaScreen() {
             Capas recomendadas según temperatura y etapa ({STAGE_SPECS[effectiveStage].label})
           </Text>
         </View>
+        <ProUpgradeShortcut />
       </View>
 
       {/* Recuadro de clima exterior en 2 filas */}

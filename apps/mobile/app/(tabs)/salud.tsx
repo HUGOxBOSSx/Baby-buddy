@@ -13,7 +13,6 @@ export default function SaludScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 32 }}
     >
-      <ProUpgradeShortcut />
       <View className="flex-row items-center gap-3">
         <MascotAvatar variant="salud" size="md" />
         <View className="flex-1 min-w-0 gap-0.5">
@@ -27,6 +26,7 @@ export default function SaludScreen() {
             Temperatura, medicamentos, vacunas, crecimiento, hitos y reporte
           </Text>
         </View>
+        <ProUpgradeShortcut />
       </View>
 
       <HealthJournalPanel />

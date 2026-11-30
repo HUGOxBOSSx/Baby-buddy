@@ -59,13 +59,15 @@ export default async function GuideDetailPage({
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <ProUpgradeShortcut />
-      <Link
-        href="/guias"
-        className="inline-flex min-h-12 items-center rounded-xl border border-border-interactive bg-bg-elevated px-4 py-2 text-xs font-bold text-brand-text"
-      >
-        ← Volver a ¿Es normal?
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          href="/guias"
+          className="inline-flex min-h-12 items-center rounded-xl border border-border-interactive bg-bg-elevated px-4 py-2 text-xs font-bold text-brand-text"
+        >
+          ← Volver a ¿Es normal?
+        </Link>
+        <ProUpgradeShortcut />
+      </div>
 
       <article className="rounded-3xl border border-border-interactive bg-bg-card p-6 space-y-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">

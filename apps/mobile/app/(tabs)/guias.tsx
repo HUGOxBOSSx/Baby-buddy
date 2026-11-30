@@ -152,23 +152,25 @@ export default function GuiasScreen() {
         style={{ backgroundColor: palette.bgPrimary }}
         contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 32 }}
       >
-        <ProUpgradeShortcut />
-        <Pressable
-          onPress={() => {
-            setFocusedSlug(null);
-            scrollRef.current?.scrollTo({ y: 0, animated: true });
-          }}
-          className="rounded-xl border px-4 py-2 self-start justify-center"
-          style={{
-            minHeight: MIN_TOUCH_TARGET_PX,
-            backgroundColor: palette.bgElevated,
-            borderColor: palette.borderInteractive,
-          }}
-        >
-          <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-            ← Volver a ¿Es normal?
-          </Text>
-        </Pressable>
+        <View className="flex-row items-center justify-between gap-2">
+          <Pressable
+            onPress={() => {
+              setFocusedSlug(null);
+              scrollRef.current?.scrollTo({ y: 0, animated: true });
+            }}
+            className="rounded-xl border px-4 py-2 justify-center"
+            style={{
+              minHeight: MIN_TOUCH_TARGET_PX,
+              backgroundColor: palette.bgElevated,
+              borderColor: palette.borderInteractive,
+            }}
+          >
+            <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+              ← Volver a ¿Es normal?
+            </Text>
+          </Pressable>
+          <ProUpgradeShortcut />
+        </View>
 
         <View
           className="rounded-2xl border p-4 gap-3"
@@ -352,7 +354,6 @@ export default function GuiasScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 32 }}
     >
-      <ProUpgradeShortcut />
       <View className="flex-row items-center justify-between gap-2">
         <View className="flex-row items-center gap-3 flex-1 min-w-0">
           <MascotAvatar variant="es_normal" size="md" />
@@ -368,6 +369,7 @@ export default function GuiasScreen() {
             </Text>
           </View>
         </View>
+        <ProUpgradeShortcut />
       </View>
 
       {childProfile ? (

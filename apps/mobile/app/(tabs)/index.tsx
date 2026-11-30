@@ -19,13 +19,12 @@ export default function HoyScreen() {
         className="flex-1"
         contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 24 }}
       >
-        <ProUpgradeShortcut />
         <View
           className="flex-row items-center gap-3"
           accessibilityHint={STAGE_OVERVIEWS[selectedStage].headlineMx}
         >
           <MascotAvatar variant="home" size="md" />
-          <View className="flex-1 gap-0.5">
+          <View className="flex-1 min-w-0 gap-0.5">
             <Text
               className="text-xl font-bold"
               style={{ color: palette.textPrimary }}
@@ -39,6 +38,7 @@ export default function HoyScreen() {
               Tomas, pañales, siestas y eventos del día
             </Text>
           </View>
+          <ProUpgradeShortcut />
         </View>
 
         <DailyLogPanel />

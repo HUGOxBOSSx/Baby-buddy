@@ -321,7 +321,6 @@ export function RopaClimaView() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <ProUpgradeShortcut />
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           <h1 className="text-xl font-bold text-ink-primary sm:text-2xl">
@@ -334,15 +333,18 @@ export function RopaClimaView() {
             </strong>
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleDetectWeather}
-          aria-label="Actualizar clima exterior"
-          className="inline-flex min-h-12 max-w-full items-center gap-1.5 rounded-2xl border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-brand-surface tabular-nums"
-        >
-          <span className="truncate">{weatherSummaryText}</span>
-          <span className="shrink-0 font-bold text-brand-text">↻</span>
-        </button>
+        <div className="flex min-w-0 items-center gap-2">
+          <ProUpgradeShortcut />
+          <button
+            type="button"
+            onClick={handleDetectWeather}
+            aria-label="Actualizar clima exterior"
+            className="inline-flex min-h-12 max-w-full items-center gap-1.5 rounded-2xl border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-semibold text-ink-primary hover:bg-brand-surface tabular-nums"
+          >
+            <span className="truncate">{weatherSummaryText}</span>
+            <span className="shrink-0 font-bold text-brand-text">↻</span>
+          </button>
+        </div>
       </header>
 
       {childProfile ? null : (

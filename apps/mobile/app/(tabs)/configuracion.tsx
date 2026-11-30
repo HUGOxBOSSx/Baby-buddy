@@ -156,10 +156,9 @@ export default function ConfiguracionScreen() {
       style={{ backgroundColor: palette.bgPrimary }}
       contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 32 }}
     >
-      <ProUpgradeShortcut />
       <View className="flex-row items-center gap-3">
         <MascotAvatar variant="config" size="md" />
-        <View className="flex-1 gap-0.5">
+        <View className="flex-1 min-w-0 gap-0.5">
           <Text className="text-xl font-bold" style={{ color: palette.textPrimary }}>
             Configuraciones
           </Text>
@@ -167,6 +166,7 @@ export default function ConfiguracionScreen() {
             Bebés, modo nocturno, familia y datos
           </Text>
         </View>
+        <ProUpgradeShortcut />
       </View>
 
       {/* 1. Registro y perfiles del bebé */}

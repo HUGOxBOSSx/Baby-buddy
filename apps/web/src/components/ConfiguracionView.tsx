@@ -105,14 +105,16 @@ export function ConfiguracionView() {
 
   return (
     <div className="space-y-6">
-      <ProUpgradeShortcut />
-      <header className="space-y-0.5">
-        <h1 className="text-xl font-bold text-ink-primary sm:text-2xl">
-          Configuraciones
-        </h1>
-        <p className="text-xs text-ink-secondary">
-          Bebés, modo nocturno, familia y datos
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-0.5">
+          <h1 className="text-xl font-bold text-ink-primary sm:text-2xl">
+            Configuraciones
+          </h1>
+          <p className="text-xs text-ink-secondary">
+            Bebés, modo nocturno, familia y datos
+          </p>
+        </div>
+        <ProUpgradeShortcut />
       </header>
 
       {/* 1. Registro y perfiles del bebé */}

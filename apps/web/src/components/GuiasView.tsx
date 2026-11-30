@@ -108,8 +108,7 @@ export function GuiasView() {
 
   return (
     <div className="space-y-5">
-      <ProUpgradeShortcut />
-      <header className="flex items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <MascotAvatar variant="es_normal" size="md" />
           <div className="min-w-0 flex-1 space-y-0.5">
@@ -121,24 +120,27 @@ export function GuiasView() {
             </p>
           </div>
         </div>
-        {childProfiles.length > 1 ? (
-          <button
-            type="button"
-            onClick={() => setBabyPickerOpen((v) => !v)}
-            aria-expanded={babyPickerOpen}
-            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-border-interactive bg-bg-card px-3 py-1.5 text-xs font-bold text-brand-text hover:bg-brand-surface"
-          >
-            <span>{childProfile ? childProfile.nicknameMx : 'Bebés'}</span>
-            <span aria-hidden="true">{babyPickerOpen ? '▲' : '▼'}</span>
-          </button>
-        ) : (
-          <Link
-            href="/configuracion#perfil-bebe"
-            className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-border-interactive bg-bg-card px-3 py-1.5 text-xs font-bold text-brand-text hover:bg-brand-surface"
-          >
-            {childProfile ? 'Cambiar bebé' : 'Configurar bebé'}
-          </Link>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          <ProUpgradeShortcut />
+          {childProfiles.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setBabyPickerOpen((v) => !v)}
+              aria-expanded={babyPickerOpen}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-border-interactive bg-bg-card px-3 py-1.5 text-xs font-bold text-brand-text hover:bg-brand-surface"
+            >
+              <span>{childProfile ? childProfile.nicknameMx : 'Bebés'}</span>
+              <span aria-hidden="true">{babyPickerOpen ? '▲' : '▼'}</span>
+            </button>
+          ) : (
+            <Link
+              href="/configuracion#perfil-bebe"
+              className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-border-interactive bg-bg-card px-3 py-1.5 text-xs font-bold text-brand-text hover:bg-brand-surface"
+            >
+              {childProfile ? 'Cambiar bebé' : 'Configurar bebé'}
+            </Link>
+          )}
+        </div>
       </header>
 
       {babyPickerOpen && childProfiles.length > 1 ? (
