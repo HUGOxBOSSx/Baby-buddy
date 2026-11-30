@@ -60,6 +60,55 @@ function parseSyncedLiveTimersPayload(raw: unknown): SyncedLiveTimers | null {
   }
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function tryParseJsonRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'string') return null;
+  try {
+    return asRecord(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
+
+function extractPushData(data: unknown): Record<string, unknown> | null {
+  const payload = asRecord(data);
+  if (!payload) return null;
+
+  const directData = asRecord(payload.data);
+  if (directData && directData.type === 'live_timer_sync') {
+    return directData;
+  }
+
+  const parsedDataString = tryParseJsonRecord(payload.dataString);
+  if (parsedDataString && parsedDataString.type === 'live_timer_sync') {
+    return parsedDataString;
+  }
+
+  const notification = asRecord(payload.notification);
+  const notifData = asRecord(notification?.data);
+  if (notifData && notifData.type === 'live_timer_sync') {
+    return notifData;
+  }
+
+  const notifRequest = asRecord(notification?.request);
+  const notifContent = asRecord(notifRequest?.content);
+  const contentData = asRecord(notifContent?.data);
+  if (contentData && contentData.type === 'live_timer_sync') {
+    return contentData;
+  }
+
+  if (payload.type === 'live_timer_sync') {
+    return payload;
+  }
+
+  return directData ?? parsedDataString ?? notifData ?? contentData;
+}
+
 let taskRegistered = false;
 
 export function registerBackgroundTimerPushTask(): void {
@@ -74,10 +123,7 @@ export function registerBackgroundTimerPushTask(): void {
       if (!TaskManager.isTaskDefined(BACKGROUND_TIMER_PUSH_TASK)) {
         TaskManager.defineTask(BACKGROUND_TIMER_PUSH_TASK, async ({ data }) => {
           try {
-            const payload = data as
-              | { readonly data?: Record<string, unknown> }
-              | undefined;
-            const rawData = payload?.data;
+            const rawData = extractPushData(data);
             if (!rawData || rawData.type !== 'live_timer_sync') return;
 
             const timers = parseSyncedLiveTimersPayload(rawData.liveTimers);
@@ -89,9 +135,16 @@ export function registerBackgroundTimerPushTask(): void {
               loadPersistedChildProfile(),
             ]);
             if (timers.updatedByDevice === session.deviceId) return;
+            const isClearing =
+              timers.activeFeedTimer === null &&
+              timers.activeSleepStartMs === null;
             if (
               currentMeta &&
-              currentMeta.updatedAtIso >= timers.updatedAtIso
+              currentMeta.updatedAtIso >= timers.updatedAtIso &&
+              !(
+                isClearing &&
+                currentMeta.updatedByDevice !== timers.updatedByDevice
+              )
             ) {
               return;
             }
