@@ -299,4 +299,30 @@ describe('family sync domain & SupabaseCloudSyncAdapter', () => {
     expect(merged.dailyLogs).toHaveLength(1);
     expect(merged.liveTimers?.activeFeedTimer).toBeNull();
   });
+
+
+  it('reads a lightweight household ping without updating membership', async () => {
+    let requestedUrl = '';
+    const mockFetch: typeof fetch = async (input) => {
+      requestedUrl = String(input);
+      return new Response(
+        JSON.stringify([
+          {
+            ping_updated_at: '2026-11-30T20:10:00.000Z',
+            ping_updated_by_device: 'dev-papa',
+          },
+        ]),
+        { status: 200 },
+      );
+    };
+    const adapter = new SupabaseCloudSyncAdapter(
+      { enabled: true, url: 'https://example.invalid', anonKey: 'sb_publishable_test' },
+      mockFetch,
+    );
+    const ping = await adapter.getHouseholdPing('08c0316b-b7e8-4a5d-802f-979ca3377638');
+    expect(ping?.updatedByDevice).toBe('dev-papa');
+    expect(ping?.updatedAtIso).toBe('2026-11-30T20:10:00.000Z');
+    expect(requestedUrl).toContain('/rest/v1/rpc/bbmx_get_household_ping');
+  });
+
 });

@@ -18,17 +18,17 @@ const FIREBASE_INIT_HELPERS = `
       val existing = getApps.invoke(null, this) as? List<*>
       if (!existing.isNullOrEmpty()) return
 
-      val initDefault = firebaseAppClass.getMethod("initializeApp", android.content.Context::class.java)
-      val initialized = initDefault.invoke(null, this)
-      if (initialized != null) return
+      val appId = readStringRes("google_app_id")
+      val apiKey = readStringRes("google_api_key")
+      if (appId == null || apiKey == null) {
+        android.util.Log.w("BabyBuddyMX", "Firebase options are missing from generated resources")
+        return
+      }
 
-      val appId = readStringRes("google_app_id") ?: return
-      val apiKey = readStringRes("google_api_key") ?: return
       val senderId = readStringRes("gcm_defaultSenderId")
       val projectId = readStringRes("project_id")
       val storageBucket = readStringRes("google_storage_bucket")
-
-      val builderClass = Class.forName("com.google.firebase.FirebaseOptions\\$Builder")
+      val builderClass = Class.forName("com.google.firebase.FirebaseOptions" + Char(36) + "Builder")
       val builder = builderClass.getDeclaredConstructor().newInstance()
       builderClass.getMethod("setApplicationId", String::class.java).invoke(builder, appId)
       builderClass.getMethod("setApiKey", String::class.java).invoke(builder, apiKey)
@@ -46,11 +46,12 @@ const FIREBASE_INIT_HELPERS = `
       firebaseAppClass
         .getMethod("initializeApp", android.content.Context::class.java, optionsClass)
         .invoke(null, this, options)
+      android.util.Log.i("BabyBuddyMX", "FirebaseApp initialized from generated resources")
     } catch (t: Throwable) {
-      android.util.Log.w("BabyBuddyMX", "ensureFirebaseInitialized skipped: \${t.message}")
+      android.util.Log.w("BabyBuddyMX", "ensureFirebaseInitialized failed: " + t.message, t)
     }
   }
-`;
+`
 
 /**
  * Adds com.google.gms:google-services classpath, applies the plugin

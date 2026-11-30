@@ -289,6 +289,8 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const notifiedIdsRef = useRef<Set<string>>(new Set());
   const autoPromptedNotifRef = useRef(false);
+  const pullPendingRef = useRef(false);
+  const fcmRegistrationSeqRef = useRef(0);
 
   useEffect(() => {
     if (!hydrated || !onboardingAccepted || autoPromptedNotifRef.current) {
@@ -1192,14 +1194,28 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     if (!supabaseSyncConfig.enabled || !familySync.householdCode) {
       return;
     }
-    const res = await registerFcmDeviceTokenIfAvailable({
-      code: familySync.householdCode,
-      deviceId: familySync.deviceId,
-      caregiverNameMx: familySync.caregiverNameMx,
-    });
-    setFcmPushStatusMx(
-      res.ok ? 'Activo' : `Error: ${res.errorMx ?? 'No disponible'}`,
-    );
+    const requestSeq = ++fcmRegistrationSeqRef.current;
+    let lastError = 'No disponible';
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const res = await registerFcmDeviceTokenIfAvailable({
+        code: familySync.householdCode,
+        deviceId: familySync.deviceId,
+        caregiverNameMx: familySync.caregiverNameMx,
+      });
+      if (requestSeq !== fcmRegistrationSeqRef.current) return;
+      if (res.ok) {
+        setFcmPushStatusMx('Activo');
+        return;
+      }
+      lastError = res.errorMx ?? lastError;
+      if (attempt < 2) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 2500 * (attempt + 1));
+        });
+        if (requestSeq !== fcmRegistrationSeqRef.current) return;
+      }
+    }
+    setFcmPushStatusMx(`Error: ${lastError}`);
   }, [
     familySync.caregiverNameMx,
     familySync.deviceId,
@@ -1491,7 +1507,10 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       await syncFamilyNow();
       return;
     }
-    if (syncInFlightRef.current) return;
+    if (syncInFlightRef.current) {
+      pullPendingRef.current = true;
+      return;
+    }
     syncInFlightRef.current = true;
     try {
       const localPayload = buildCurrentPayload();
@@ -1522,6 +1541,12 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
       // Ignore transient pull errors cleanly.
     } finally {
       syncInFlightRef.current = false;
+      if (pullPendingRef.current) {
+        pullPendingRef.current = false;
+        setTimeout(() => {
+          void pullFamilyRef.current();
+        }, 100);
+      }
     }
   }, [
     applyMergedPayload,
@@ -1535,11 +1560,48 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
 
   const pullFamilyRef = useRef(pullFamilyFromRemote);
   const refreshFcmRef = useRef(refreshFcmRegistration);
+  const lastSyncedAtIsoRef = useRef<string | null>(familySync.lastSyncedAtIso);
 
   useEffect(() => {
     pullFamilyRef.current = pullFamilyFromRemote;
     refreshFcmRef.current = refreshFcmRegistration;
-  }, [pullFamilyFromRemote, refreshFcmRegistration]);
+    lastSyncedAtIsoRef.current = familySync.lastSyncedAtIso;
+  }, [
+    pullFamilyFromRemote,
+    refreshFcmRegistration,
+    familySync.lastSyncedAtIso,
+  ]);
+
+  const checkRemotePing = useCallback(async () => {
+    if (
+      !supabaseSyncConfig.enabled ||
+      !familySync.householdCode ||
+      !familySync.pingChannelId
+    ) {
+      return;
+    }
+    try {
+      const ping = await supabaseSyncAdapter.getHouseholdPing(
+        familySync.pingChannelId,
+      );
+      if (!ping || ping.updatedByDevice === familySync.deviceId) return;
+      const lastSynced = lastSyncedAtIsoRef.current;
+      if (!lastSynced || ping.updatedAtIso > lastSynced) {
+        await pullFamilyRef.current();
+      }
+    } catch {
+      // The WebSocket path remains primary; transient ping errors are retried.
+    }
+  }, [
+    familySync.deviceId,
+    familySync.householdCode,
+    familySync.pingChannelId,
+  ]);
+
+  const checkRemotePingRef = useRef(checkRemotePing);
+  useEffect(() => {
+    checkRemotePingRef.current = checkRemotePing;
+  }, [checkRemotePing]);
 
   // Realtime WebSocket subscription (stable deps so socket stays open) + foreground pull
   useEffect(() => {
@@ -1561,18 +1623,25 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     });
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        void pullFamilyRef.current();
+        void checkRemotePingRef.current();
         void refreshFcmRef.current();
       }
     });
+    void checkRemotePingRef.current();
+    const pingFallback = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void checkRemotePingRef.current();
+      }
+    }, 2500);
     const foregroundFallback = setInterval(() => {
       if (AppState.currentState === 'active') {
         void pullFamilyRef.current();
       }
-    }, 8000);
+    }, 20_000);
     return () => {
       unsubWs();
       appSub.remove();
+      clearInterval(pingFallback);
       clearInterval(foregroundFallback);
     };
   }, [

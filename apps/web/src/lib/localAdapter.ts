@@ -1389,14 +1389,40 @@ export function subscribeWebFamilyRealtime(params: {
       void syncStoredFamilyNow();
     },
   });
+  const checkPing = async () => {
+    if (document.visibilityState !== 'visible') return;
+    const snap = getLocalAppSnapshot();
+    if (!snap.familySync.householdCode || !snap.familySync.pingChannelId) {
+      return;
+    }
+    try {
+      const ping = await supabaseSyncAdapter.getHouseholdPing(
+        snap.familySync.pingChannelId,
+      );
+      if (!ping || ping.updatedByDevice === snap.familySync.deviceId) return;
+      if (
+        !snap.familySync.lastSyncedAtIso ||
+        ping.updatedAtIso > snap.familySync.lastSyncedAtIso
+      ) {
+        await syncStoredFamilyNow();
+      }
+    } catch {
+      // WebSocket remains primary; transient ping failures retry on next tick.
+    }
+  };
   const handleVisibility = () => {
     if (document.visibilityState === 'visible') {
-      void syncStoredFamilyNow();
+      void checkPing();
     }
   };
   document.addEventListener('visibilitychange', handleVisibility);
+  void checkPing();
+  const pingFallback = window.setInterval(() => {
+    void checkPing();
+  }, 3000);
   return () => {
     unsub();
+    window.clearInterval(pingFallback);
     document.removeEventListener('visibilitychange', handleVisibility);
   };
 }

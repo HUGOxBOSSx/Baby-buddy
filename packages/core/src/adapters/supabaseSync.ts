@@ -18,6 +18,11 @@ export interface SupabaseHouseholdResponse {
   readonly updatedByDevice: string | null;
 }
 
+export interface HouseholdPingState {
+  readonly updatedAtIso: string;
+  readonly updatedByDevice: string | null;
+}
+
 export class SupabaseSyncError extends Error {
   readonly code:
     | 'not_configured'
@@ -230,6 +235,34 @@ export class SupabaseCloudSyncAdapter {
     return { deleted: Boolean(raw) };
   }
 
+  async getHouseholdPing(
+    pingChannelId: string,
+  ): Promise<HouseholdPingState | null> {
+    if (
+      !this.isEnabled() ||
+      !this.config.url ||
+      !this.config.anonKey ||
+      !pingChannelId
+    ) {
+      return null;
+    }
+    const raw = await this.callRpc<unknown>('bbmx_get_household_ping', {
+      p_channel_id: pingChannelId,
+    });
+    const row = (Array.isArray(raw) ? raw[0] : raw) as
+      | Record<string, unknown>
+      | null
+      | undefined;
+    if (!row || typeof row.ping_updated_at !== 'string') return null;
+    return {
+      updatedAtIso: row.ping_updated_at,
+      updatedByDevice:
+        typeof row.ping_updated_by_device === 'string'
+          ? row.ping_updated_by_device
+          : null,
+    };
+  }
+
   async registerPushToken(params: {
     readonly code: string;
     readonly deviceId: string;
@@ -378,6 +411,7 @@ export class SupabaseCloudSyncAdapter {
           const msg = JSON.parse(String(event.data)) as {
             readonly event?: string;
             readonly payload?: {
+              readonly status?: string;
               readonly data?: {
                 readonly record?: {
                   readonly updated_by_device?: string;
@@ -385,9 +419,13 @@ export class SupabaseCloudSyncAdapter {
               };
             };
           };
+          if (msg.event === 'phx_reply' && msg.payload?.status !== 'ok') {
+            socket?.close();
+            return;
+          }
           if (msg.event === 'postgres_changes') {
             const byDevice = msg.payload?.data?.record?.updated_by_device;
-            if (byDevice && byDevice !== params.ownDeviceId) {
+            if (!byDevice || byDevice !== params.ownDeviceId) {
               params.onRemoteUpdate();
             }
           }
