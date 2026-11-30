@@ -9,6 +9,7 @@ import {
   computeLocalRemindersMx,
   computeTimerElapsedSec,
   filterEntriesByDateRange,
+  formatDurationMinutesMx,
   formatRetroOffsetLabelMx,
   formatTimerClock,
   getWakeWindowGuidanceMx,
@@ -896,7 +897,7 @@ export function DailyLogPanel() {
                   onClick={() => {
                     const mins = Math.max(1, Math.round(sleepElapsedSec / 60));
                     saveActiveSleepTimer();
-                    flashFeedback('sleep', `✓ Siesta (${mins} min) guardada`);
+                    flashFeedback('sleep', `✓ Siesta (${formatDurationMinutesMx(mins)}) guardada`);
                   }}
                   className="inline-flex min-h-12 items-center rounded-xl bg-brand-primary px-4 py-2 text-xs font-bold text-brand-on"
                 >
@@ -1066,10 +1067,10 @@ export function DailyLogPanel() {
               Pecho / Biberón
             </p>
             <p className="text-sm font-bold text-ink-primary">
-              {summary.totalBreastMin} min · {summary.totalBottleMl} ml
+              {formatDurationMinutesMx(summary.totalBreastMin)} · {summary.totalBottleMl} ml
             </p>
             <p className="text-xs font-semibold text-brand-text">
-              Prom: {summary.avgBreastMinPerDay} min/d ·{' '}
+              Prom: {formatDurationMinutesMx(summary.avgBreastMinPerDay)}/d ·{' '}
               {summary.avgBottleMlPerDay} ml/d
             </p>
           </div>
@@ -1103,10 +1104,10 @@ export function DailyLogPanel() {
               Sueño / Siestas
             </p>
             <p className="text-2xl font-bold text-ink-primary">
-              {summary.totalSleeps} ({summary.totalSleepMin} min)
+              {summary.totalSleeps} ({formatDurationMinutesMx(summary.totalSleepMin)})
             </p>
             <p className="text-xs font-semibold text-brand-text">
-              Promedio: {summary.avgSleepMinPerDay} min / día
+              Promedio: {formatDurationMinutesMx(summary.avgSleepMinPerDay)} / día
             </p>
           </div>
 
@@ -1145,16 +1146,16 @@ export function DailyLogPanel() {
                     <span className="font-bold text-ink-primary">
                       {entry.kind === 'feed'
                         ? entry.feedType === 'breast_left'
-                          ? `Pecho Izquierdo (${Math.max(1, Math.round((entry.durationSec ?? 0) / 60))} min)`
+                          ? `Pecho Izquierdo (${formatDurationMinutesMx(Math.max(1, Math.round((entry.durationSec ?? 0) / 60)))})`
                           : entry.feedType === 'breast_right'
-                            ? `Pecho Derecho (${Math.max(1, Math.round((entry.durationSec ?? 0) / 60))} min)`
+                            ? `Pecho Derecho (${formatDurationMinutesMx(Math.max(1, Math.round((entry.durationSec ?? 0) / 60)))})`
                             : entry.feedType === 'pumping'
                               ? `Extracción (${entry.volumeMl ?? 0} ml)`
                               : entry.feedType === 'solids'
                                 ? `Sólidos: ${entry.foodMx ?? 'Comida'}${entry.isNewFood ? ' (nuevo)' : ''}`
                                 : `Biberón (${entry.volumeMl ?? 0} ml)`
                         : entry.kind === 'sleep'
-                          ? `Siesta (${Math.max(1, Math.round(entry.durationSec / 60))} min)`
+                          ? `Siesta (${formatDurationMinutesMx(Math.max(1, Math.round(entry.durationSec / 60)))})`
                           : entry.kind === 'event'
                             ? `Evento: ${BABY_EVENT_OPTIONS_MX.find((o) => o.id === entry.eventType)?.labelMx ?? entry.eventType}`
                             : entry.diaperKind === 'wet'

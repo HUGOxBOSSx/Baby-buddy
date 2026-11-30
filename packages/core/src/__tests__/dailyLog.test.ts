@@ -3,6 +3,7 @@ import {
   BABY_EVENT_OPTIONS_MX,
   computeTimerElapsedSec,
   countInclusiveDays,
+  formatDurationMinutesMx,
   formatRetroOffsetLabelMx,
   formatTimerClock,
   getWakeWindowGuidanceMx,
@@ -218,6 +219,12 @@ describe('dailyLog domain', () => {
     expect(formatRetroOffsetLabelMx(20)).toBe('Hace 20 min');
     expect(formatRetroOffsetLabelMx(90)).toBe('Hace 1 h 30 min');
     expect(formatRetroOffsetLabelMx(300)).toBe('Hace 5 h');
+    expect(formatDurationMinutesMx(0)).toBe('0 min');
+    expect(formatDurationMinutesMx(45)).toBe('45 min');
+    expect(formatDurationMinutesMx(60)).toBe('1h 00min');
+    expect(formatDurationMinutesMx(65)).toBe('1h 05min');
+    expect(formatDurationMinutesMx(125)).toBe('2h 05min');
+    expect(formatDurationMinutesMx(Number.NaN)).toBe('0 min');
 
     const parsed = parseDailyLogEntries(
       JSON.stringify([

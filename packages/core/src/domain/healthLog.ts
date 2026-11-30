@@ -1,5 +1,6 @@
 import {
   BABY_EVENT_OPTIONS_MX,
+  formatDurationMinutesMx,
   type DailyLogSummary,
   type EventLogEntry,
 } from './dailyLog';
@@ -138,20 +139,11 @@ export function parseHealthLogState(raw: string | null): HealthLogState {
   }
 }
 
-function formatMinutesReadable(totalMin: number): string {
-  if (totalMin < 60) {
-    return `${totalMin} min`;
-  }
-  const hours = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  return `${totalMin} min (${hours} h ${mins} min)`;
-}
-
 function formatSummaryBlock(title: string, summary: DailyLogSummary): readonly string[] {
   return [
     title,
     `Tomas totales: ${summary.totalFeeds} (promedio ${summary.avgFeedsPerDay}/día)`,
-    `Pecho: ${summary.totalBreastMin} min (promedio ${summary.avgBreastMinPerDay} min/día) · Biberón: ${summary.totalBottleMl} ml (promedio ${summary.avgBottleMlPerDay} ml/día)`,
+    `Pecho: ${formatDurationMinutesMx(summary.totalBreastMin)} (promedio ${formatDurationMinutesMx(summary.avgBreastMinPerDay)}/día) · Biberón: ${summary.totalBottleMl} ml (promedio ${summary.avgBottleMlPerDay} ml/día)`,
     ...(summary.totalPumpingMl > 0 || summary.solidsCount > 0
       ? [
           `Extracción: ${summary.totalPumpingMl} ml (promedio ${summary.avgPumpingMlPerDay} ml/día) · Sólidos: ${summary.solidsCount} (promedio ${summary.avgSolidsPerDay}/día)`,
@@ -159,7 +151,7 @@ function formatSummaryBlock(title: string, summary: DailyLogSummary): readonly s
       : []),
     `Pañales mojados (pipí): ${summary.wetDiapers} (promedio ${summary.avgWetDiapersPerDay}/día)`,
     `Evacuaciones (popó): ${summary.dirtyDiapers} (promedio ${summary.avgDirtyDiapersPerDay}/día)`,
-    `Sueño: ${formatMinutesReadable(summary.totalSleepMin)} (promedio ${formatMinutesReadable(summary.avgSleepMinPerDay)}/día)`,
+    `Sueño: ${formatDurationMinutesMx(summary.totalSleepMin)} (promedio ${formatDurationMinutesMx(summary.avgSleepMinPerDay)}/día)`,
   ];
 }
 
@@ -228,7 +220,7 @@ export function buildPediatricianReportText(input: {
       : 'Bebé: Sin perfil guardado',
     '',
     '--- Resumen ejecutivo ---',
-    `• Promedio 3 días: ${dailySummary3d.avgFeedsPerDay} tomas/día · Sueño ${formatMinutesReadable(dailySummary3d.avgSleepMinPerDay)}/día · Pañales ${dailySummary3d.avgWetDiapersPerDay} pipí / ${dailySummary3d.avgDirtyDiapersPerDay} popó`,
+    `• Promedio 3 días: ${dailySummary3d.avgFeedsPerDay} tomas/día · Sueño ${formatDurationMinutesMx(dailySummary3d.avgSleepMinPerDay)}/día · Pañales ${dailySummary3d.avgWetDiapersPerDay} pipí / ${dailySummary3d.avgDirtyDiapersPerDay} popó`,
     latestGrowth
       ? `• Último crecimiento (${latestGrowth.timestampIso.slice(0, 10)}): ${latestGrowth.weightKg !== undefined ? `${latestGrowth.weightKg} kg` : '—'} · ${latestGrowth.heightCm !== undefined ? `${latestGrowth.heightCm} cm` : '—'}${latestGrowth.headCircumferenceCm !== undefined ? ` · PC ${latestGrowth.headCircumferenceCm} cm` : ''}`
       : '• Último crecimiento: Sin mediciones registradas',

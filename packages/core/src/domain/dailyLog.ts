@@ -161,6 +161,19 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+export function formatDurationMinutesMx(totalMinutes: number): string {
+  const safeMin = Math.max(
+    0,
+    Math.round(Number.isFinite(totalMinutes) ? totalMinutes : 0),
+  );
+  if (safeMin < 60) {
+    return `${safeMin} min`;
+  }
+  const hrs = Math.floor(safeMin / 60);
+  const mins = safeMin % 60;
+  return `${hrs}h ${pad2(mins)}min`;
+}
+
 export function toLocalDateKey(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }

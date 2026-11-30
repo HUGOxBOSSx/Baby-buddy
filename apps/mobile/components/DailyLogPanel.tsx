@@ -6,6 +6,7 @@ import {
   computeLocalRemindersMx,
   computeTimerElapsedSec,
   filterEntriesByDateRange,
+  formatDurationMinutesMx,
   formatRetroOffsetLabelMx,
   formatTimerClock,
   resolveDateRangePreset,
@@ -25,10 +26,7 @@ import { useThemeContext } from './ThemeProvider';
 const NAP_ALARM_OPTIONS_MIN = [30, 45, 60, 90, 120, 150, 180, 210, 240] as const;
 
 function formatNapDurationLabel(mins: number): string {
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m === 0 ? `${h} h` : `${h} h ${m} m`;
+  return formatDurationMinutesMx(mins);
 }
 
 const OZ_PRESETS = [1, 2, 3, 4, 5, 6] as const;
@@ -1173,7 +1171,7 @@ export function DailyLogPanel() {
                   const mins = Math.max(1, Math.round(sleepElapsedSec / 60));
                   void cancelScheduledNapAlarm();
                   saveActiveSleepTimer();
-                  flashFeedback('sleep', `✓ Siesta (${mins} min) guardada`);
+                  flashFeedback('sleep', `✓ Siesta (${formatDurationMinutesMx(mins)}) guardada`);
                 }}
                 className="rounded-xl px-4 py-2 justify-center"
                 style={{ minHeight: MIN_TOUCH_TARGET_PX, backgroundColor: palette.brandPrimary }}
@@ -1457,10 +1455,10 @@ export function DailyLogPanel() {
               Pecho / Biberón
             </Text>
             <Text className="text-sm font-bold text-center" style={{ color: palette.textPrimary }}>
-              {summary.totalBreastMin}m · {summary.totalBottleMl}ml
+              {formatDurationMinutesMx(summary.totalBreastMin)} · {summary.totalBottleMl}ml
             </Text>
             <Text className="text-[11px] font-semibold text-center" style={{ color: palette.brandText }}>
-              {summary.avgBreastMinPerDay}m/d · {summary.avgBottleMlPerDay}ml/d
+              {formatDurationMinutesMx(summary.avgBreastMinPerDay)}/d · {summary.avgBottleMlPerDay}ml/d
             </Text>
           </View>
 
@@ -1493,10 +1491,10 @@ export function DailyLogPanel() {
               Sueño / Siestas
             </Text>
             <Text className="text-sm font-bold text-center" style={{ color: palette.textPrimary }}>
-              {summary.totalSleeps} ({summary.totalSleepMin}m)
+              {summary.totalSleeps} ({formatDurationMinutesMx(summary.totalSleepMin)})
             </Text>
             <Text className="text-[11px] font-semibold text-center" style={{ color: palette.brandText }}>
-              Prom: {summary.avgSleepMinPerDay} min/d
+              Prom: {formatDurationMinutesMx(summary.avgSleepMinPerDay)}/d
             </Text>
           </View>
 
@@ -1537,16 +1535,16 @@ export function DailyLogPanel() {
               <Text className="text-xs font-bold" style={{ color: palette.textPrimary }}>
                 {entry.kind === 'feed'
                   ? entry.feedType === 'breast_left'
-                    ? `Pecho Izquierdo (${Math.max(1, Math.round((entry.durationSec ?? 0) / 60))} min)`
+                    ? `Pecho Izquierdo (${formatDurationMinutesMx(Math.max(1, Math.round((entry.durationSec ?? 0) / 60)))})`
                     : entry.feedType === 'breast_right'
-                      ? `Pecho Derecho (${Math.max(1, Math.round((entry.durationSec ?? 0) / 60))} min)`
+                      ? `Pecho Derecho (${formatDurationMinutesMx(Math.max(1, Math.round((entry.durationSec ?? 0) / 60)))})`
                       : entry.feedType === 'pumping'
                         ? `Extracción (${entry.volumeMl ?? 0} ml)`
                         : entry.feedType === 'solids'
                           ? `Sólidos: ${entry.foodMx ?? 'Comida'}${entry.isNewFood ? ' (nuevo)' : ''}`
                           : `Biberón (${entry.volumeMl ?? 0} ml)`
                   : entry.kind === 'sleep'
-                    ? `Siesta (${Math.max(1, Math.round(entry.durationSec / 60))} min)`
+                    ? `Siesta (${formatDurationMinutesMx(Math.max(1, Math.round(entry.durationSec / 60)))})`
                     : entry.kind === 'event'
                       ? `Evento: ${BABY_EVENT_OPTIONS_MX.find((o) => o.id === entry.eventType)?.labelMx ?? entry.eventType}`
                       : entry.diaperKind === 'wet'
