@@ -17,6 +17,7 @@ export const DEFAULT_IGNORE_DIRS = new Set([
   '.next',
   '.expo',
   'dist',
+  'dist-apk',
   'out',
   'build',
   'coverage',
