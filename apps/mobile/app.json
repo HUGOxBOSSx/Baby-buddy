@@ -2,7 +2,7 @@
   "expo": {
     "name": "Baby Buddy MX",
     "slug": "baby-buddy-mx",
-    "version": "0.5.5",
+    "version": "1.0.0",
     "scheme": "babybuddymx",
     "orientation": "portrait",
     "icon": "./assets/mascot/mascot-home.png",
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "mx.babybuddy.app",
-      "versionCode": 24,
+      "versionCode": 25,
       "permissions": [
         "POST_NOTIFICATIONS",
         "ACCESS_COARSE_LOCATION",
@@ -47,7 +47,9 @@
         }
       ],
       "./plugins/withNotifeeRepo",
-      "./plugins/withOptionalGoogleServices"
+      "./plugins/withOptionalGoogleServices",
+      "./plugins/withPlayStoreManifestCleanup",
+      "./plugins/withReleaseSigning"
     ],
     "experiments": {
       "typedRoutes": true

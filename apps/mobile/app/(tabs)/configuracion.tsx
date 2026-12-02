@@ -19,6 +19,12 @@ import { SimulatedAdBanner } from '../../components/SimulatedAdBanner';
 import { useThemeContext } from '../../components/ThemeProvider';
 import { isUnsupportedInCurrentExpoRuntime } from '../../lib/notifications';
 import {
+  ALLOW_APK_SELF_UPDATE,
+  PLAY_STORE_URL,
+  SHOW_MONETIZATION_UI,
+  SHOW_SIMULATED_ADS_UI,
+} from '../../lib/distribution';
+import {
   CURRENT_APP_VERSION,
   DEFAULT_RELEASES_URL,
   checkForApkUpdate,
@@ -274,14 +280,15 @@ export default function ConfiguracionScreen() {
       </View>
 
       {/* 3. Tu plan actual */}
-      <View
-        onLayout={(event) => setPlanSectionY(event.nativeEvent.layout.y)}
-        className="rounded-2xl border p-4 gap-3"
-        style={{
-          backgroundColor: palette.bgCard,
-          borderColor: isPro ? palette.brandPrimary : palette.borderInteractive,
-        }}
-      >
+      {SHOW_MONETIZATION_UI ? (
+        <View
+          onLayout={(event) => setPlanSectionY(event.nativeEvent.layout.y)}
+          className="rounded-2xl border p-4 gap-3"
+          style={{
+            backgroundColor: palette.bgCard,
+            borderColor: isPro ? palette.brandPrimary : palette.borderInteractive,
+          }}
+        >
         <View className="flex-row items-center justify-between gap-2">
           <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
             Tu plan actual
@@ -437,7 +444,8 @@ export default function ConfiguracionScreen() {
             ) : null}
           </View>
         )}
-      </View>
+        </View>
+      ) : null}
 
       {/* 4. Compartir y sincronización familiar */}
       <View
@@ -847,13 +855,14 @@ export default function ConfiguracionScreen() {
       </View>
 
       {/* 5. Vista previa de anuncios (simulación local) */}
-      <View
-        className="rounded-2xl border p-4 gap-3"
-        style={{
-          backgroundColor: palette.bgCard,
-          borderColor: palette.borderInteractive,
-        }}
-      >
+      {SHOW_SIMULATED_ADS_UI ? (
+        <View
+          className="rounded-2xl border p-4 gap-3"
+          style={{
+            backgroundColor: palette.bgCard,
+            borderColor: palette.borderInteractive,
+          }}
+        >
         <Text className="text-base font-bold" style={{ color: palette.textPrimary }}>
           Vista previa de anuncios (simulación)
         </Text>
@@ -973,7 +982,8 @@ export default function ConfiguracionScreen() {
         ) : null}
 
         <SimulatedAdBanner inlinePreview />
-      </View>
+        </View>
+      ) : null}
 
       {/* 5. Datos locales y privacidad */}
       <View
@@ -1053,103 +1063,131 @@ export default function ConfiguracionScreen() {
             v{CURRENT_APP_VERSION}
           </Text>
         </View>
-        <Text className="text-xs" style={{ color: palette.textSecondary }}>
-          Verifica si hay una nueva APK disponible para actualizar conservando
-          todos tus registros locales.
-        </Text>
-
-        <View className="flex-row flex-wrap justify-center gap-2">
-          <Pressable
-            onPress={() => {
-              if (checkingUpdate) return;
-              setCheckingUpdate(true);
-              void checkForApkUpdate()
-                .then((res) => setUpdateResult(res))
-                .finally(() => setCheckingUpdate(false));
-            }}
-            disabled={checkingUpdate}
-            className="rounded-xl border px-4 py-2 items-center justify-center"
-            style={{
-              minHeight: 42,
-              backgroundColor: palette.bgElevated,
-              borderColor: palette.borderInteractive,
-            }}
-          >
-            <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-              {checkingUpdate ? 'Buscando...' : 'Buscar actualizaciones'}
+        {ALLOW_APK_SELF_UPDATE ? (
+          <>
+            <Text className="text-xs" style={{ color: palette.textSecondary }}>
+              Verifica si hay una nueva APK disponible para actualizar conservando
+              todos tus registros locales.
             </Text>
-          </Pressable>
-        </View>
 
-        {updateResult ? (
-          <View
-            className="rounded-xl border p-3 gap-2"
-            style={{
-              backgroundColor:
-                updateResult.status === 'update_available'
-                  ? palette.brandSurface
-                  : palette.bgElevated,
-              borderColor:
-                updateResult.status === 'update_available'
-                  ? palette.brandPrimary
-                  : palette.borderInteractive,
-            }}
-          >
-            {updateResult.status === 'update_available' ? (
-              <>
+            <View className="flex-row flex-wrap justify-center gap-2">
+              <Pressable
+                onPress={() => {
+                  if (checkingUpdate) return;
+                  setCheckingUpdate(true);
+                  void checkForApkUpdate()
+                    .then((res) => setUpdateResult(res))
+                    .finally(() => setCheckingUpdate(false));
+                }}
+                disabled={checkingUpdate}
+                className="rounded-xl border px-4 py-2 items-center justify-center"
+                style={{
+                  minHeight: 42,
+                  backgroundColor: palette.bgElevated,
+                  borderColor: palette.borderInteractive,
+                }}
+              >
                 <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-                  Nueva versión disponible: v{updateResult.latestVersion}
+                  {checkingUpdate ? 'Buscando...' : 'Buscar actualizaciones'}
                 </Text>
-                {updateResult.notesMx ? (
-                  <Text className="text-xs" style={{ color: palette.textSecondary }}>
-                    {updateResult.notesMx}
+              </Pressable>
+            </View>
+
+            {updateResult ? (
+              <View
+                className="rounded-xl border p-3 gap-2"
+                style={{
+                  backgroundColor:
+                    updateResult.status === 'update_available'
+                      ? palette.brandSurface
+                      : palette.bgElevated,
+                  borderColor:
+                    updateResult.status === 'update_available'
+                      ? palette.brandPrimary
+                      : palette.borderInteractive,
+                }}
+              >
+                {updateResult.status === 'update_available' ? (
+                  <>
+                    <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                      Nueva versión disponible: v{updateResult.latestVersion}
+                    </Text>
+                    {updateResult.notesMx ? (
+                      <Text className="text-xs" style={{ color: palette.textSecondary }}>
+                        {updateResult.notesMx}
+                      </Text>
+                    ) : null}
+                    <Pressable
+                      onPress={() => {
+                        void Linking.openURL(
+                          updateResult.apkUrl ?? updateResult.releasesUrl,
+                        );
+                      }}
+                      className="rounded-xl px-4 py-2.5 items-center justify-center"
+                      style={{
+                        minHeight: MIN_TOUCH_TARGET_PX,
+                        backgroundColor: palette.brandPrimary,
+                      }}
+                    >
+                      <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
+                        Descargar actualización (APK)
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : updateResult.status === 'up_to_date' ? (
+                  <Text className="text-xs font-semibold text-center" style={{ color: palette.brandText }}>
+                    ✓ Tienes la última versión instalada (v{updateResult.currentVersion}).
                   </Text>
-                ) : null}
-                <Pressable
-                  onPress={() => {
-                    void Linking.openURL(
-                      updateResult.apkUrl ?? updateResult.releasesUrl,
-                    );
-                  }}
-                  className="rounded-xl px-4 py-2.5 items-center justify-center"
-                  style={{
-                    minHeight: MIN_TOUCH_TARGET_PX,
-                    backgroundColor: palette.brandPrimary,
-                  }}
-                >
-                  <Text className="text-xs font-bold" style={{ color: palette.onBrandPrimary }}>
-                    Descargar actualización (APK)
-                  </Text>
-                </Pressable>
-              </>
-            ) : updateResult.status === 'up_to_date' ? (
-              <Text className="text-xs font-semibold text-center" style={{ color: palette.brandText }}>
-                ✓ Tienes la última versión instalada (v{updateResult.currentVersion}).
-              </Text>
-            ) : (
-              <>
-                <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
-                  {updateResult.messageMx}
+                ) : (
+                  <>
+                    <Text className="text-xs text-center" style={{ color: palette.textSecondary }}>
+                      {updateResult.messageMx}
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        void Linking.openURL(DEFAULT_RELEASES_URL);
+                      }}
+                      className="rounded-xl border px-3 py-2 items-center justify-center"
+                      style={{
+                        minHeight: 40,
+                        backgroundColor: palette.bgCard,
+                        borderColor: palette.borderInteractive,
+                      }}
+                    >
+                      <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                        Abrir Releases en navegador
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <Text className="text-xs" style={{ color: palette.textSecondary }}>
+              Las actualizaciones de Baby Buddy MX se gestionan de forma segura
+              desde Google Play.
+            </Text>
+            <View className="flex-row flex-wrap justify-center gap-2">
+              <Pressable
+                onPress={() => {
+                  void Linking.openURL(PLAY_STORE_URL);
+                }}
+                className="rounded-xl border px-4 py-2 items-center justify-center"
+                style={{
+                  minHeight: MIN_TOUCH_TARGET_PX,
+                  backgroundColor: palette.bgElevated,
+                  borderColor: palette.borderInteractive,
+                }}
+              >
+                <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
+                  Ver en Google Play
                 </Text>
-                <Pressable
-                  onPress={() => {
-                    void Linking.openURL(DEFAULT_RELEASES_URL);
-                  }}
-                  className="rounded-xl border px-3 py-2 items-center justify-center"
-                  style={{
-                    minHeight: 40,
-                    backgroundColor: palette.bgCard,
-                    borderColor: palette.borderInteractive,
-                  }}
-                >
-                  <Text className="text-xs font-bold" style={{ color: palette.brandText }}>
-                    Abrir Releases en navegador
-                  </Text>
-                </Pressable>
-              </>
-            )}
-          </View>
-        ) : null}
+              </Pressable>
+            </View>
+          </>
+        )}
       </View>
 
       <AccountDeletionSheet

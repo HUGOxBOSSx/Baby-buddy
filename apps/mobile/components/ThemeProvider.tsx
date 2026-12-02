@@ -64,6 +64,10 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import {
+  IS_LAUNCH_FREE_ALL,
+  SHOW_MONETIZATION_UI,
+} from '../lib/distribution';
+import {
   registerFcmDeviceTokenIfAvailable,
   subscribeForegroundTimerPush,
 } from '../lib/backgroundTimerPush';
@@ -1710,11 +1714,12 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
 
   const palette = useMemo(() => getThemePalette(mode), [mode]);
 
-  const isPro = entitlement.plan === 'pro';
+  const isPro = IS_LAUNCH_FREE_ALL || entitlement.plan === 'pro';
 
   const canAccess = useCallback(
-    (surface: AppSurface) => canAccessSurface(entitlement.plan, surface),
-    [entitlement.plan],
+    (surface: AppSurface) =>
+      canAccessSurface(isPro ? 'pro' : entitlement.plan, surface),
+    [isPro, entitlement.plan],
   );
 
   const activateProPreview = useCallback((cycle: BillingCycle) => {
@@ -1770,6 +1775,9 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const openPaywall = useCallback((contextMx?: string) => {
+    if (!SHOW_MONETIZATION_UI) {
+      return;
+    }
     setPaywallContextMx(contextMx ?? null);
     setPaywallVisible(true);
   }, []);

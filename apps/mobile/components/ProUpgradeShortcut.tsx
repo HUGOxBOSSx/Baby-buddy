@@ -1,11 +1,16 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
 import { Pressable, Text } from 'react-native';
+import { SHOW_MONETIZATION_UI } from '../lib/distribution';
 import { useThemeContext } from './ThemeProvider';
 
 export function ProUpgradeShortcut() {
   const router = useRouter();
   const { palette, iconsLoaded, isPro } = useThemeContext();
+
+  if (!SHOW_MONETIZATION_UI) {
+    return null;
+  }
 
   return (
     <Pressable

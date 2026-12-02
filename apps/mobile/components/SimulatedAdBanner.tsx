@@ -1,6 +1,7 @@
 import { isAdBannerAllowed } from '@baby-buddy/core';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { SHOW_SIMULATED_ADS_UI } from '../lib/distribution';
 import { useThemeContext } from './ThemeProvider';
 
 const SAMPLE_ADS = [
@@ -24,6 +25,10 @@ export function SimulatedAdBanner({
   const { palette, adPreview, setAdPreview, activeSurface, isPro } =
     useThemeContext();
   const [sampleIndex, setSampleIndex] = useState(0);
+
+  if (!SHOW_SIMULATED_ADS_UI) {
+    return null;
+  }
 
   if (!adPreview.enabled) {
     if (!inlinePreview) return null;

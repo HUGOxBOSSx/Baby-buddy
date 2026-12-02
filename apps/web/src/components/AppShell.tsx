@@ -53,6 +53,12 @@ function renderNavIcon(icon: NavItem['icon']) {
   }
 }
 
+const PUBLIC_LEGAL_PATHS = [
+  '/privacidad',
+  '/terminos',
+  '/eliminar-datos',
+] as const;
+
 function isRouteActive(pathname: string, href: string): boolean {
   if (href === '/') {
     return pathname === '/';
@@ -77,8 +83,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     : null;
 
   const themeToggleLabel = isNight ? 'Cambiar a Modo Día' : 'Activar Modo nocturno';
+  const isPublicLegalRoute = PUBLIC_LEGAL_PATHS.some((path) =>
+    isRouteActive(pathname, path),
+  );
 
-  if (!onboardingAccepted) {
+  if (!onboardingAccepted && !isPublicLegalRoute) {
     return (
       <div className="min-h-screen flex flex-col bg-bg-primary text-ink-primary">
         <a
@@ -255,9 +264,25 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           <SimulatedAdBanner />
         </div>
 
-        <footer className="hidden md:block border-t border-border-subtle bg-bg-card px-8 py-4 text-xs text-ink-muted">
-          Baby Buddy MX · Contenido educativo en español de México (°C, kg, cm,
-          ml) · 100% local · Sin venta de datos · 911 siempre gratis.
+        <footer className="hidden md:flex md:flex-wrap md:items-center md:justify-between gap-3 border-t border-border-subtle bg-bg-card px-8 py-4 text-xs text-ink-secondary">
+          <span>
+            Baby Buddy MX · Contenido educativo en español de México (°C, kg,
+            cm, ml) · Sin venta de datos · 911 siempre gratis.
+          </span>
+          <nav aria-label="Enlaces legales" className="flex items-center gap-4">
+            <Link href="/privacidad" className="underline hover:text-brand-text">
+              Privacidad
+            </Link>
+            <Link href="/terminos" className="underline hover:text-brand-text">
+              Términos
+            </Link>
+            <Link
+              href="/eliminar-datos"
+              className="underline hover:text-brand-text"
+            >
+              Eliminar datos
+            </Link>
+          </nav>
         </footer>
       </div>
 

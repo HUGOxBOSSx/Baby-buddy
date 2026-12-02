@@ -8,6 +8,7 @@ import {
 } from '@baby-buddy/core';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { SHOW_MONETIZATION_UI } from '../lib/distribution';
 import { MascotAvatar } from './MascotAvatar';
 import { useThemeContext } from './ThemeProvider';
 
@@ -28,6 +29,10 @@ export function ProPaywallModal() {
     readonly ok: boolean;
     readonly text: string;
   } | null>(null);
+
+  if (!SHOW_MONETIZATION_UI) {
+    return null;
+  }
 
   const options = [PRO_PRICING_MXN.annual, PRO_PRICING_MXN.monthly] as const;
 

@@ -9,6 +9,7 @@ build/
 coverage/
 .expo/
 dist-apk/
+dist-aab/
 *.tsbuildinfo
 next-env.d.ts
 
@@ -21,6 +22,8 @@ apps/mobile/ios/
 .env.local
 .env.*.local
 !.env.example
+*.keystore
+*.jks
 
 # OS / Editor
 .DS_Store
